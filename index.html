@@ -462,6 +462,36 @@ h2.gap { margin-top: 10px; }
   .sheet .grow { display: none; }
   #fx-msg { order: 10; flex: 1 1 100%; }
 }
+
+/* sync test */
+.syncpad { width: 100%; min-height: 96px; font-size: 18px; font-weight: 700; justify-content: center; touch-action: none; }
+.syncpad.hit { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#syncv { min-width: 4.5em; font-variant-numeric: tabular-nums; }
+#syncmsg:empty { display: none; }
+
+/* full screen: only the tab, with a play button and a way out floating over it */
+.focus body { padding-block: calc(6px + env(safe-area-inset-top, 0px)) calc(110px + env(safe-area-inset-bottom, 0px)); }
+.focus .top, .focus #pwform, .focus .playhead, .focus #status, .focus #report, .focus .deck, .focus #soundbox,
+.focus #note, .focus #editor, .focus .build, .focus #fixsheet { display: none !important; }
+.focus .wrap { gap: 0; }
+.focus #view-player { gap: 0; }
+.focus #tab { gap: 10px; }
+.focus .page { cursor: default; }
+.focusbar { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
+.focusbar[hidden] { display: none; }
+.fbtn { position: absolute; pointer-events: auto; border-radius: 999px; padding: 0; justify-content: center; box-shadow: 0 4px 18px rgba(0, 0, 0, .28); }
+.fbtn svg { fill: currentColor; }
+.fexit { top: calc(10px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); width: 48px; height: 48px; min-height: 0; opacity: .85; }
+.fplay { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); right: max(18px, env(safe-area-inset-right, 0px)); width: 76px; height: 76px; min-height: 0; }
+.fplay .i-pause, .fplay .i-wait, .fplay.is-pause .i-play, .fplay.is-wait .i-play { display: none; }
+.fplay.is-pause .i-pause { display: block; }
+.fplay.is-wait .i-wait { display: block; width: 26px; height: 26px; border-radius: 50%; border: 3px solid currentColor; border-right-color: transparent; animation: fspin .8s linear infinite; }
+@keyframes fspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fplay.is-wait .i-wait { animation: none; } }
+@media (max-width: 640px) { .fplay { width: 68px; height: 68px; } }
+
+#fullbtn svg { fill: currentColor; flex: none; }
+@media (max-width: 640px) { #fullbtn { width: 44px; padding: 0; justify-content: center; flex: none; } #fullbtn .lbl { display: none; } }
 </style>
 </head>
 <body>
@@ -552,6 +582,9 @@ h2.gap { margin-top: 10px; }
     <div class="playhead">
       <button id="back" type="button" aria-label="Back to the library"><span aria-hidden="true">&larr;</span><span class="lbl" id="backlbl">Library</span></button>
       <h2 id="nowplaying"></h2>
+      <button id="fullbtn" class="btn" type="button" aria-label="Full screen" title="Full screen: just the tab and a play button">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 3h7v2.4H5.4V10H3zm11 0h7v7h-2.4V5.4H14zM3 14h2.4v4.6H10V21H3zm15.6 0H21v7h-7v-2.4h4.6z"/></svg><span class="lbl">Full screen</span>
+        </button>
       <label class="btn" id="filelabel" for="file" title="Play a file from this device without saving it">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2.5h8A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="lbl">Open a file</span><input type="file" id="file" aria-label="Open a file" accept=".pdf,.txt,application/pdf,text/plain"></label>
     </div>
@@ -633,6 +666,13 @@ h2.gap { margin-top: 10px; }
         <label class="ctl" for="room">Room <input type="range" id="room" min="0" max="100" value="25"></label>
         <label class="ctl" id="strumctl" for="strum" title="Chords of three or more notes are rolled from the lowest string up, the way a thumb or pick strums them"><input type="checkbox" id="strum">Strum chords</label>
       </div>
+      <div class="row syncrow">
+        <label class="ctl" for="sync" title="How much later the bar moves, to match sound that reaches you late (Bluetooth headphones and speakers)">Sound delay <input type="range" id="sync" min="0" max="800" step="10" value="0"><b id="syncv">0 ms</b></label>
+        <button id="synctest" type="button">Sync test</button>
+      </div>
+      <button id="syncpad" class="syncpad" type="button" hidden>Tap on each click</button>
+      <p class="note" id="syncmsg" role="status" aria-live="polite"></p>
+      <p class="note">If the bar runs ahead of the sound, usually with Bluetooth headphones or speakers, run the sync test or raise the delay. It is saved on this device.</p>
       <p class="note">Nylon guitar recordings: FluidR3_GM soundfont, Creative Commons Attribution 3.0, prepared for the web by the <a href="https://gleitz.github.io/midi-js-soundfonts" target="_blank" rel="noopener">MIDI.js Soundfonts</a> project.</p>
       <dl class="keys kbd">
         <dt>Space</dt><dd>Play or pause</dd>
@@ -728,6 +768,16 @@ h2.gap { margin-top: 10px; }
     </div>
   </section>
 
+  <div id="focusbar" class="focusbar" hidden>
+    <button id="fexit" class="fbtn fexit" type="button" aria-label="Leave full screen" title="Leave full screen (Esc)">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M10 3v7H3V7.6h4.6V3zm4 0h2.4v4.6H21V10h-7zM3 14h7v7H7.6v-4.6H3zm11 0h7v2.4h-4.6V21H14z"/></svg>
+    </button>
+    <button id="fplay" class="fbtn fplay primary" type="button" aria-label="Play">
+      <svg class="i-play" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+      <svg class="i-pause" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M6 4.5h4.2v15H6zm7.8 0H18v15h-4.2z"/></svg>
+      <span class="i-wait" aria-hidden="true"></span>
+    </button>
+  </div>
   <div id="fixsheet" class="sheet" role="dialog" aria-labelledby="fx-title" hidden>
     <div class="sheethead">
       <div class="fxtitle"><h3 id="fx-title">Bar</h3><p id="fx-state" class="meta"></p></div>
@@ -772,7 +822,7 @@ h2.gap { margin-top: 10px; }
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-<script>window.__BUILD = "2026-11-13 17:48";</script>
+<script>window.__BUILD = "2026-11-26 18:28";</script>
 <script>
 /* Nylon-string guitar, one short recording per note (MIDI note number -> MP3, base64).
    From the FluidR3_GM soundfont, Creative Commons Attribution 3.0, as prepared for the web by the MIDI.js Soundfonts project
@@ -2288,7 +2338,9 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   }
 
   function scrollToY(viewTop) {
-    var y = viewTop + window.scrollY - (deckEl.classList.contains("free") ? 0 : deckEl.offsetHeight) - 14;
+    // full screen: the line being played sits a little below the top, so the next lines are in view under it
+    var y = focusOn ? viewTop + window.scrollY - Math.min(120, window.innerHeight * 0.12)
+                    : viewTop + window.scrollY - (deckEl.classList.contains("free") ? 0 : deckEl.offsetHeight) - 14;
     window.scrollTo({ top: Math.max(0, y), behavior: reduced() ? "auto" : "smooth" });
   }
   // where the line holding a note sits on screen (top and bottom, in screen pixels)
@@ -2307,7 +2359,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   // the same, but only when part of that line is off screen or under the controls
   function revealIfHidden(idx) {
     var b = lineBox(idx); if (!b) return;
-    var top = deckEl.classList.contains("free") ? 0 : Math.max(0, deckEl.getBoundingClientRect().bottom);
+    var top = focusOn || deckEl.classList.contains("free") ? 0 : Math.max(0, deckEl.getBoundingClientRect().bottom);
     if (b.top < top || b.bottom > window.innerHeight) scrollToY(b.top);
   }
   function show(itemIdx, scroll) {
@@ -2515,6 +2567,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     } else g.gain.value = amp;
     src.connect(g); g.connect(guitarGain); src.start(t, off);
     damp(n.line, t); voices[n.line] = { src: src, g: g };
+    pending.push({ src: src, g: g, t: t });
   }
   function damp(key, t) {
     var v = voices[key]; if (!v) return;
@@ -2527,11 +2580,38 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     o.type = "square"; o.frequency.value = accent ? 1600 : 1100;
     g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
     o.connect(g); g.connect(clickGain); o.start(t); o.stop(t + 0.06);
+    pending.push({ src: o, g: g, t: t });
+  }
+  // everything queued but not yet heard is cut, and the room echo fades fast, so pausing is silent straight away
+  function hush() {
+    if (!ctx) return;
+    var now = ctx.currentTime;
+    pending.forEach(function (p) {
+      if (p.t > now) { try { p.g.gain.cancelScheduledValues(now); p.g.gain.setValueAtTime(0, now); p.src.stop(now); } catch (e) {} }
+    });
+    pending = [];
+    Object.keys(voices).forEach(function (k) { damp(k, now); });
+    wetGain.gain.cancelScheduledValues(now); wetGain.gain.setTargetAtTime(0, now, 0.03);
+  }
+  /* ----- keeping the bar in step with what you hear -----
+     Sound reaches your ears a little after it is made: a few hundredths of a second on a phone speaker, often a
+     quarter of a second or more over Bluetooth. Browsers that can tell say how much (outputLatency); on top of
+     that comes the delay set in Sound settings, which the sync test measures. The bar is drawn that much later. */
+  function soundDelay() {
+    var auto = ctx ? (ctx.outputLatency > 0 ? ctx.outputLatency : (ctx.baseLatency || 0)) : 0;
+    return Math.min(1, auto) + (+$("sync").value || 0) / 1000;
   }
 
   /* ----- transport ----- */
+  // How far ahead notes are handed to the sound system. A busy phone (drawing a page, say) can miss a turn or two,
+  // so this is generous; and if the schedule did fall behind, the music is moved on instead of the late notes all
+  // sounding at once while the bar runs ahead of them.
+  var AHEAD = 0.3, pending = [];
   function tick() {
-    while (playing && nextTime < ctx.currentTime + 0.15) {
+    var now = ctx.currentTime;
+    if (playing && nextTime < now + 0.02) nextTime = now + 0.06;
+    if (pending.length > 64) pending = pending.filter(function (p) { return p.t > now - 0.05; });
+    while (playing && nextTime < ctx.currentTime + AHEAD) {
       var lim = range ? range.i1 : items.length, endBeat = range ? range.to : total;
       if (pos >= lim) {
         // the end of the looped section, or of the tab: go round again, or stop
@@ -2555,7 +2635,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   }
   function frame() {
     if (!playing) return;
-    var lat = Math.min(0.4, ctx.outputLatency || 0);
+    var lat = soundDelay();
     while (vq.length && vq[0].t + lat <= ctx.currentTime) {
       var e = vq.shift();
       if (e.i < 0) {
@@ -2565,7 +2645,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
         else { pos = 0; shownItem = -1; }
         keepAwake(); paintStrip(); if (fx) paintFix(); if (hooks.pause) hooks.pause(true); return;
       }
-      show(e.i, true);
+      show(e.i, true); window.__lastShownT = e.t;
     }
     if (!reduced()) glide(ctx.currentTime - lat);   // with "reduce motion" on, the bar steps from note to note instead
     requestAnimationFrame(frame);
@@ -2579,12 +2659,18 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     if (bar.pickup) return Math.max(1, Math.round((nxt ? nxt.beats : 4) - bar.beats));
     return Math.max(2, Math.min(8, Math.round(bar.beats)));
   }
+  // a suspended sound system (first play, back from another app, after a call) can take a moment to wake up: wait for it
+  function audioAwake() {
+    if (!ctx || ctx.state === "running") return Promise.resolve();
+    var p = null; try { p = ctx.resume(); } catch (e) {}
+    return Promise.race([p || Promise.resolve(), new Promise(function (r) { setTimeout(r, 1500); })]).catch(function () {});
+  }
   function play() {
     if (!items.length || starting) return;
     ensureAudio();
-    if (!soundReady()) {   // first time with this tab: get its notes ready, then start
+    if (!soundReady() || ctx.state !== "running") {   // first time with this tab, or the sound system is asleep: get ready, then start
       var tok = ++playTok; starting = true; playBtn.textContent = "Loading\u2026"; keepAwake();
-      warmSound().then(function () {
+      Promise.all([warmSound(), audioAwake()]).then(function () {
         starting = false; playBtn.textContent = "Play"; keepAwake();
         if (sampleFail && !failTold) { failTold = true; toast("This browser couldn't load the guitar recordings, so the built-in sound is playing instead."); }
         if (tok === playTok) startPlaying();
@@ -2604,10 +2690,11 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     }
     var first = firstVisFrom(pos);
     revealIfHidden(first);                   // on a small screen the music may still be below the controls
-    playing = true; playBtn.textContent = "Pause"; vq = []; segs = [];
+    playing = true; playBtn.textContent = "Pause"; vq = []; segs = []; pending = [];
+    applyVolumes();                          // the room echo comes back after a pause silenced it
     keepAwake(); paintStrip();
     if (hooks.play) hooks.play();
-    var t = ctx.currentTime + 0.08;
+    var t = ctx.currentTime + 0.12;
     if ($("countin").checked && !preview) { var beat = 60 / +bpmEl.value, n = countInBeats(); for (var i = 0; i < n; i++) click(t + i * beat, i === 0); t += n * beat; }
     nextTime = t;
     timer = setInterval(tick, 25); tick(); requestAnimationFrame(frame);
@@ -2617,7 +2704,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     if (!playing) return;
     playing = false; playBtn.textContent = "Play";
     clearInterval(timer); timer = null; vq = []; segs = [];
-    if (ctx) Object.keys(voices).forEach(function (k) { damp(k, ctx.currentTime); });
+    hush();
     if (preview) { preview = null; computeRange(); }
     if (shownItem >= 0) { pos = shownItem; show(shownItem, false); }   // the bar goes back onto the note that Play will start from
     keepAwake(); paintStrip(); if (fx) paintFix();
@@ -2656,7 +2743,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   function seek(idx) {
     pos = idx; show(idx, false);
     if (playing) {
-      vq = []; segs = []; Object.keys(voices).forEach(function (k) { damp(k, ctx.currentTime); });
+      vq = []; segs = []; hush(); applyVolumes();
       nextTime = ctx.currentTime + 0.06;
       if (!timer) timer = setInterval(tick, 25);
     }
@@ -2801,6 +2888,41 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   $("bpmdown").addEventListener("click", function () { setTempo(Math.ceil(+bpmEl.value) - 1); });
   $("bpmup").addEventListener("click", function () { setTempo(Math.floor(+bpmEl.value) + 1); });
   $("optbtn").addEventListener("click", function () { setOpts(!deckEl.classList.contains("open")); });
+
+  /* ----- full screen: only the tab, a play button and a way out; the page follows the music down ----- */
+  var focusOn = false, root = document.documentElement;
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function setFocus(on) {
+    if (on === focusOn) return;
+    focusOn = on;
+    root.classList.toggle("focus", on); $("focusbar").hidden = !on;
+    if (on) {
+      if (fx) closeFix(true);
+      if (picking) { picking = null; computeRange(); paintBars(); }
+      // the browser's own full screen where there is one (not on iPhone, where the tab simply fills the page)
+      var req = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (req && !fsElement()) { try { var p = req.call(root); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    } else if (fsElement()) {
+      var ex = document.exitFullscreen || document.webkitExitFullscreen;
+      try { var q = ex.call(document); if (q && q.catch) q.catch(function () {}); } catch (e) {}
+    }
+    syncFocusPlay();
+    setTimeout(function () { relayout(); if (shownItem >= 0) reveal(); else window.scrollTo(0, on ? tabEl.getBoundingClientRect().top + window.scrollY - 8 : 0); }, 120);
+  }
+  function leaveFocus() { if (focusOn) setFocus(false); }
+  function syncFocusPlay() {
+    var b = $("fplay"), st = starting ? "wait" : playing ? "pause" : "play";
+    b.className = "fbtn fplay primary is-" + st;
+    b.setAttribute("aria-label", st === "pause" ? "Pause" : st === "wait" ? "Loading" : "Play");
+  }
+  $("fullbtn").addEventListener("click", function () { setFocus(true); });
+  $("fexit").addEventListener("click", function () { setFocus(false); });
+  $("fplay").addEventListener("click", function () { playBtn.click(); });
+  // the play button changes its words at every start, pause and end: the full-screen one follows it
+  new MutationObserver(syncFocusPlay).observe(playBtn, { childList: true, characterData: true, subtree: true });
+  ["fullscreenchange", "webkitfullscreenchange"].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (!fsElement() && focusOn) setFocus(false); });   // left with the browser's own Esc or Back
+  });
   // loop a section: tap its first and last bar
   $("secbtn").addEventListener("click", function () {
     if (picking === "sec1" || picking === "sec2") { picking = null; computeRange(); paintBars(); return; }
@@ -2857,8 +2979,48 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   if (prefs.sound === "nylon" || prefs.sound === "synth") $("sound").value = prefs.sound;
   var strumOn = $("strum").checked = prefs.strum === true;
   $("strum").addEventListener("change", function () { strumOn = $("strum").checked; savePrefs(); });
+  if (prefs.sync >= 0 && prefs.sync <= 800) $("sync").value = prefs.sync;
+  function showSync() { $("syncv").textContent = $("sync").value + " ms"; }
+  showSync();
+  $("sync").addEventListener("input", function () { showSync(); savePrefs(); });
+  // the sync test: eight clicks after a short lead-in; tapping along with what you hear shows how late the sound arrives
+  var syncTest = null;
+  $("synctest").addEventListener("click", function () {
+    if (syncTest) { endSync(false); return; }
+    pause(); ensureAudio();
+    audioAwake().then(function () {
+      var gap = 0.75, t0 = ctx.currentTime + 0.4, clicks = [];
+      for (var i = 0; i < 12; i++) { clicks.push(t0 + i * gap); click(t0 + i * gap, i < 4); }
+      syncTest = { clicks: clicks, taps: [], timer: setTimeout(function () { endSync(true); }, (0.4 + 12 * gap + 0.6) * 1000) };
+      $("synctest").textContent = "Stop the test"; $("syncpad").hidden = false;
+      $("syncmsg").textContent = "Listen to the first four clicks, then tap the big button on each click you hear.";
+    });
+  });
+  $("syncpad").addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    if (syncTest && ctx) syncTest.taps.push(ctx.currentTime);
+    $("syncpad").classList.add("hit"); setTimeout(function () { $("syncpad").classList.remove("hit"); }, 90);
+  });
+  function endSync(done) {
+    var t = syncTest; syncTest = null; clearTimeout(t.timer); hush();
+    $("synctest").textContent = "Sync test"; $("syncpad").hidden = true;
+    if (!done) { $("syncmsg").textContent = ""; return; }
+    // each tap against the last click that could have been heard by then
+    var d = [];
+    t.taps.forEach(function (tap) {
+      var c = null; t.clicks.forEach(function (x, i) { if (i >= 3 && x <= tap + 0.1) c = x; });
+      if (c !== null && tap - c > -0.1 && tap - c < 0.65) d.push(tap - c);
+    });
+    if (d.length < 4) { $("syncmsg").textContent = "Not enough taps to tell. Try again, tapping on each click after the first four."; return; }
+    d.sort(function (a, b) { return a - b; });
+    var heard = d[Math.floor(d.length / 2)], auto = soundDelay() - (+$("sync").value || 0) / 1000;
+    var extra = Math.max(0, Math.min(800, Math.round((heard - auto) * 100) * 10));
+    $("sync").value = extra; showSync(); savePrefs();
+    $("syncmsg").textContent = "The sound reaches you about " + Math.round(heard * 1000) + " ms after it is played" +
+      (extra ? ", so the bar now waits an extra " + extra + " ms for it." : ". The bar was already in step, so no extra delay is needed.");
+  }
   function savePrefs() {
-    prefs.volg = +$("volg").value; prefs.volm = +$("volm").value; prefs.room = +$("room").value; prefs.sound = $("sound").value; prefs.strum = $("strum").checked;
+    prefs.volg = +$("volg").value; prefs.volm = +$("volm").value; prefs.room = +$("room").value; prefs.sound = $("sound").value; prefs.strum = $("strum").checked; prefs.sync = +$("sync").value;
     try { localStorage.setItem("tabplayer-sound", JSON.stringify(prefs)); } catch (e) {}
   }
   $("room").addEventListener("input", function () { applyVolumes(); savePrefs(); });
@@ -2883,6 +3045,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   document.addEventListener("keydown", function (e) {
     var tag = e.target.tagName, flip = function (id) { var c = $(id); c.checked = !c.checked; c.dispatchEvent(new Event("change")); };
     if ($("view-player").hidden || e.ctrlKey || e.metaKey || e.altKey || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && e.target.type !== "checkbox")) return;
+    if (e.key === "Escape" && focusOn) { setFocus(false); return; }
     if (e.key === "Escape" && (fx || picking)) { if (fx) closeFix(true); else if (picking === "fix") endFixMode(); else { picking = null; computeRange(); paintBars(); } return; }
     if (e.code === "Space") { if (tag === "INPUT" || tag === "BUTTON" || tag === "SUMMARY") return; e.preventDefault(); playing ? pause() : play(); return; }
     switch (e.key) {
@@ -2901,7 +3064,8 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   });
   /* ----- tuner: listens through the microphone and points a needle at the note it hears ----- */
   var NOTE_NAMES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
-  var tu = { ctx: null, stream: null, an: null, buf: null, timer: null, raf: 0, on: false, strings: false, lock: -1, hist: [], heard: 0, angle: 0, target: 0, built: false };
+  var tu = { ctx: null, stream: null, an: null, buf: null, half: null, raf: 0, on: false, strings: false, lock: -1, heard: 0, angle: 0, target: 0, built: false,
+             pitch: null, jump: [], last: 0, lastRead: 0, shown: "" };
 
   // Pitch of a short stretch of sound, in Hz, or null if there is no clear note (YIN method).
   function detectPitch(x, sr) {
@@ -2921,6 +3085,32 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     var a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c, shift = den ? (a - c) / (2 * den) : 0;
     if (!(shift > -1 && shift < 1)) shift = 0;
     return sr / (best + shift);
+  }
+  // Live reading, done many times a second: the sound is halved in sample rate first (plenty for a guitar's range,
+  // and four times less work), and a fainter, decaying note is still accepted when its pitch is clear enough.
+  function livePitch(x, sr) {
+    var n = x.length >> 1, h = tu.half && tu.half.length === n ? tu.half : (tu.half = new Float32Array(n)), i;
+    for (i = 0; i < n; i++) h[i] = (x[2 * i] + x[2 * i + 1]) * 0.5;
+    var hs = sr / 2, W = Math.min(1024, n >> 1), maxLag = Math.min(n - W - 1, Math.floor(hs / 60)), minLag = Math.max(2, Math.floor(hs / 1400));
+    var rms = 0, tau, j;
+    for (i = 0; i < n; i++) rms += h[i] * h[i];
+    if (Math.sqrt(rms / n) < 0.004) return null;
+    var d = new Float32Array(maxLag + 2), run = 0, best = -1, low = -1;
+    d[0] = 1;
+    for (tau = 1; tau <= maxLag + 1; tau++) {
+      var sum = 0;
+      for (j = 0; j < W; j++) { var df = h[j] - h[j + tau]; sum += df * df; }
+      run += sum; d[tau] = run > 0 ? sum * tau / run : 1;
+    }
+    for (tau = minLag; tau <= maxLag; tau++) {
+      if (d[tau] < 0.15) { while (tau < maxLag && d[tau + 1] < d[tau]) tau++; best = tau; break; }
+      if (low < 0 || d[tau] < d[low]) low = tau;
+    }
+    if (best < 0) { if (low < 0 || d[low] > 0.3) return null; best = low; }   // no strong dip: take the deepest one if it's clear enough
+    if (best < 1 || best > maxLag) return null;
+    var a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c, shift = den ? (a - c) / (2 * den) : 0;
+    if (!(shift > -1 && shift < 1)) shift = 0;
+    return hs / (best + shift);
   }
   function tunerTargets() {
     var v = $("tu-tuning").value;
@@ -2948,7 +3138,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     for (i = 0; i <= 8; i++) { var p = el("span", "oct"); p.id = "tu-o" + i; p.textContent = i; o.appendChild(p); }
   }
   function tunerStrings() {
-    var box = $("tu-strings"), tg = tunerTargets();
+    var box = $("tu-strings"), tg = tunerTargets(); tu.shown = "";
     box.textContent = ""; box.hidden = $("tu-tuningctl").hidden = !tu.strings;
     if (tu.lock >= tg.length) tu.lock = -1;
     var auto = btn("Auto", "tag" + (tu.lock < 0 ? " on" : ""), function () { tu.lock = -1; tunerStrings(); });
@@ -2968,17 +3158,21 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     for (var i = 0; i <= 8; i++) $("tu-o" + i).classList.remove("on");
     for (i = 0; i < 12; i++) $("tu-n" + i).classList.remove("on");
     Array.prototype.forEach.call($("tu-strings").querySelectorAll(".near"), function (b) { b.classList.remove("near"); });
-    tu.target = 0;
+    tu.target = 0; tu.shown = "";
   }
   // m: the pitch heard, as a (fractional) MIDI note number
   function tunerShow(m, hz) {
     var near = Math.round(m), which = -1, i;
+    tu.target = (((m % 12) + 12) % 12) * 30;
     if (tu.strings) {
       var tg = tunerTargets(); which = tu.lock;
       if (which < 0) { var bd = 1e9; tg.forEach(function (t, k) { if (Math.abs(t - m) < bd) { bd = Math.abs(t - m); which = k; } }); }
       near = tg[which];
     }
     var cents = Math.round((m - near) * 100), ok = Math.abs(cents) <= 5, oct = Math.floor(near / 12) - 1, pc = ((near % 12) + 12) % 12;
+    var key = near + "|" + which + "|" + cents + "|" + Math.round(hz * 10);
+    if (key === tu.shown) return;
+    tu.shown = key;
     $("tu-name").textContent = NOTE_NAMES[pc]; $("tu-oct").textContent = oct;
     $("tu-flat").classList.toggle("on", cents < -5); $("tu-sharp").classList.toggle("on", cents > 5);
     var hint = $("tu-hint");
@@ -2988,26 +3182,38 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     for (i = 0; i <= 8; i++) $("tu-o" + i).classList.toggle("on", i === oct);
     for (i = 0; i < 12; i++) $("tu-n" + i).classList.toggle("on", i === pc);
     Array.prototype.forEach.call($("tu-strings").querySelectorAll(".tag"), function (b) { b.classList.toggle("near", b.id === "tu-s" + which); });
-    tu.target = (((m % 12) + 12) % 12) * 30;
   }
-  function tunerListen() {
+  // Every screen refresh: read the pitch, smooth it, move the needle. The smoothing is short (a few hundredths of a
+  // second), so the needle follows a peg being turned as it happens without shivering. A reading far from the current
+  // one (the string dropping an octave as it fades, a bump of the guitar) only counts once it repeats a few times in
+  // a row, which a real change of note does within a tenth of a second.
+  function tunerTick(t) {
     if (!tu.on) return;
-    tu.an.getFloatTimeDomainData(tu.buf);
-    var hz = detectPitch(tu.buf, tu.ctx.sampleRate), now = performance.now();
-    if (hz && hz > 50 && hz < 1500) {
-      var m = 69 + 12 * Math.log(hz / 440) / Math.LN2;
-      tu.hist.push(m); if (tu.hist.length > 5) tu.hist.shift();
-      var sorted = tu.hist.slice().sort(function (a, b) { return a - b; }), med = sorted[sorted.length >> 1];
-      // ignore a reading that jumps away from the last few (an octave slip while the string decays)
-      if (tu.hist.length < 3 || Math.abs(m - med) < 0.7) { tu.heard = now; tunerShow(med, 440 * Math.pow(2, (med - 69) / 12)); }
-    } else if (now - tu.heard > 1500 && tu.heard) { tu.heard = 0; tu.hist = []; tunerIdle("Play one string."); }
-  }
-  function tunerDraw() {
-    if (!tu.on) return;
-    var diff = ((tu.target - tu.angle + 540) % 360) - 180;   // shortest way round the dial
-    tu.angle = (tu.angle + diff * 0.25 + 360) % 360;
+    var now = t || performance.now(), dt = Math.min(0.1, Math.max(0.001, (now - (tu.last || now)) / 1000 || 0.016));
+    tu.last = now;
+    if (now - tu.lastRead >= 20) {
+      tu.lastRead = now;
+      tu.an.getFloatTimeDomainData(tu.buf);
+      var hz = livePitch(tu.buf, tu.ctx.sampleRate);
+      if (hz && hz > 55 && hz < 1400) {
+        var m = 69 + 12 * Math.log(hz / 440) / Math.LN2;
+        if (tu.pitch === null) { tu.pitch = m; tu.jump = []; }
+        else if (Math.abs(m - tu.pitch) < 0.6) { tu.pitch += (m - tu.pitch) * (1 - Math.exp(-dt / 0.05)); tu.jump = []; }
+        else {
+          tu.jump.push(m);
+          var j = tu.jump, steady = j.length >= 3 && Math.abs(j[j.length - 1] - j[j.length - 2]) < 0.3 && Math.abs(j[j.length - 2] - j[j.length - 3]) < 0.3;
+          if (steady) { tu.pitch = m; tu.jump = []; }
+          else if (j.length > 6) j.shift();
+        }
+        tu.heard = now;
+        tunerShow(tu.pitch, 440 * Math.pow(2, (tu.pitch - 69) / 12));
+      } else if (tu.heard && now - tu.heard > 1500) { tu.heard = 0; tu.pitch = null; tu.jump = []; tunerIdle("Play one string."); }
+    }
+    // the needle eases toward the note, the shortest way round the dial
+    var diff = ((tu.target - tu.angle + 540) % 360) - 180;
+    tu.angle = (tu.angle + diff * (1 - Math.exp(-dt / 0.06)) + 360) % 360;
     $("tu-needle").setAttribute("transform", "rotate(" + tu.angle.toFixed(2) + " 150 150)");
-    tu.raf = requestAnimationFrame(tunerDraw);
+    tu.raf = requestAnimationFrame(tunerTick);
   }
   async function tunerStart() {
     var msg = $("tu-msg");
@@ -3024,16 +3230,16 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     tu.ctx = new (window.AudioContext || window.webkitAudioContext)();
     tu.an = tu.ctx.createAnalyser(); tu.an.fftSize = 4096; tu.buf = new Float32Array(tu.an.fftSize);
     tu.ctx.createMediaStreamSource(tu.stream).connect(tu.an);
-    tu.on = true; tu.hist = []; tu.heard = 0;
+    tu.on = true; tu.pitch = null; tu.jump = []; tu.heard = 0; tu.last = 0; tu.lastRead = 0;
     $("tu-start").textContent = "Stop tuner"; tunerIdle("Play one string.");
-    tu.timer = setInterval(tunerListen, 70); tu.raf = requestAnimationFrame(tunerDraw);
+    tu.raf = requestAnimationFrame(tunerTick);
     keepAwake();
     // on a phone, bring the note readout to the top so the dial fits underneath it
     if (window.innerWidth <= 640) { var y = document.querySelector("#view-tuner .readout").getBoundingClientRect().top + window.scrollY - 8; window.scrollTo({ top: Math.max(0, y), behavior: reduced() ? "auto" : "smooth" }); }
   }
   function tunerStop() {
     if (!tu.on && !tu.stream) return;
-    tu.on = false; clearInterval(tu.timer); cancelAnimationFrame(tu.raf);
+    tu.on = false; cancelAnimationFrame(tu.raf); tu.pitch = null;
     if (tu.stream) tu.stream.getTracks().forEach(function (t) { t.stop(); });
     if (tu.ctx) tu.ctx.close();
     tu.stream = tu.ctx = tu.an = null;
@@ -3043,7 +3249,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   }
   function tunerOpen() { tunerBuild(); tunerStrings(); if (!tu.on) tunerIdle("Start the tuner and play one string."); }
   function tunerMode(strings) {
-    tu.strings = strings; tu.hist = [];
+    tu.strings = strings; tu.shown = "";
     $("tu-chrom").classList.toggle("on", !strings); $("tu-str").classList.toggle("on", strings);
     $("tu-chrom").setAttribute("aria-pressed", String(!strings)); $("tu-str").setAttribute("aria-pressed", String(strings));
     tunerStrings();
@@ -3051,7 +3257,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
   $("tu-start").addEventListener("click", function () { tu.on ? tunerStop() : tunerStart(); });
   $("tu-chrom").addEventListener("click", function () { tunerMode(false); });
   $("tu-str").addEventListener("click", function () { tunerMode(true); });
-  $("tu-tuning").addEventListener("change", function () { tu.lock = -1; tunerStrings(); });
+  $("tu-tuning").addEventListener("change", function () { tu.lock = -1; tu.shown = ""; tunerStrings(); });
 
   /* ----- account, shared library and each person's own data (Supabase) ----- */
   var SUPABASE_URL = "https://koowtibwvweidpkmhkms.supabase.co";
@@ -3125,6 +3331,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
       else if (home && deep) { deep = false; history.back(); }
     } catch (e) {}
     setAccount(false);
+    if (name !== "player") leaveFocus();
     VIEWS.forEach(function (v) { $("view-" + v).hidden = v !== name; });
     if (name !== "player") pause();
     if (name !== "tuner") tunerStop();
@@ -3724,6 +3931,9 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
       report: { bars: report.length, unsure: report.filter(function (r) { return r.unsure && !r.fixed; }).map(function (r) { return r.mi; }), fixed: report.filter(function (r) { return r.fixed; }).map(function (r) { return r.mi; }) } }; },
     barTimes: function (mi) { var out = []; pdfEvents.forEach(function (e) { var b = barList[e.bar]; if (b.mi === mi && !e.grace && out.length < 40 && e.bar === barList.indexOf(barList.filter(function (x) { return x.mi === mi; })[0])) out.push(+(e.beat - b.beat).toFixed(4)); }); return out; },
     plucks: function () { return window.__plucks || []; },
+    audioNow: function () { return ctx ? ctx.currentTime : 0; },
+    wet: function () { return wetGain ? wetGain.gain.value : -1; },
+    lastShownTime: function () { return window.__lastShownT || 0; },
     beats: function (n) { return items.filter(function (i) { return i.vis >= 0; }).slice(0, n).map(function (i) { return +i.beat.toFixed(3); }); },
     countIn: countInBeats,
     // for checking: pitch of a decoded recording and how soon after its start point the pluck begins
