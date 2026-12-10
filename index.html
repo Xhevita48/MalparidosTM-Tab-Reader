@@ -822,7 +822,7 @@ h2.gap { margin-top: 10px; }
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-<script>window.__BUILD = "2026-11-26 18:28";</script>
+<script>window.__BUILD = "2026-12-07 22:09";</script>
 <script>
 /* Nylon-string guitar, one short recording per note (MIDI note number -> MP3, base64).
    From the FluidR3_GM soundfont, Creative Commons Attribution 3.0, as prepared for the web by the MIDI.js Soundfonts project
@@ -1018,7 +1018,7 @@ async function getPageData(page, OPS) {
   function seg(ax, ay, bx, by) {
     var a = apply(vt, ax, ay), b = apply(vt, bx, by), dx = Math.abs(a[0] - b[0]), dy = Math.abs(a[1] - b[1]);
     if (dy < 0.6 && dx > 15) segs.push({ h: 1, p: (a[1] + b[1]) / 2, a: Math.min(a[0], b[0]), b: Math.max(a[0], b[0]) });
-    else if (dx < 0.6 && dy > 10) segs.push({ h: 0, p: (a[0] + b[0]) / 2, a: Math.min(a[1], b[1]), b: Math.max(a[1], b[1]) });
+    else if (dx < 0.6 && dy > 4.5) segs.push({ h: 0, p: (a[0] + b[0]) / 2, a: Math.min(a[1], b[1]), b: Math.max(a[1], b[1]) });
   }
   for (var i = 0; i < ol.fnArray.length; i++) {
     var fn = ol.fnArray[i], args = ol.argsArray[i];
@@ -1091,23 +1091,44 @@ function findStaves(pd) {
   var hs = pd.segs.filter(function (s) { return s.h && s.b - s.a > 40; }).sort(function (a, b) { return a.p - b.p; }), rows = [];
   hs.forEach(function (s) {
     var r = rows[rows.length - 1];
-    if (r && s.p - r.y < 0.7) { r.a = Math.min(r.a, s.a); r.b = Math.max(r.b, s.b); }
-    else rows.push({ y: s.p, a: s.a, b: s.b });
+    if (r && s.p - r.y < 0.7) { r.a = Math.min(r.a, s.a); r.b = Math.max(r.b, s.b); r.parts.push(s); }
+    else rows.push({ y: s.p, a: s.a, b: s.b, parts: [s] });
   });
-  rows = rows.filter(function (r) { return r.b - r.a > Math.min(pd.width * 0.25, 90); });   // a last line may hold just one short bar
-  var staves = [], i = 0;
-  while (i < rows.length - 1) {
-    var gap = rows[i + 1].y - rows[i].y, j = i + 1;
-    if (gap < 3 || gap > 26) { i++; continue; }
-    while (j + 1 < rows.length && Math.abs((rows[j + 1].y - rows[j].y) - gap) < gap * 0.15) j++;
-    var n = j - i + 1;
-    if (n >= 4 && n <= 8) {
-      var run = rows.slice(i, j + 1);
-      staves.push({ ys: run.map(function (r) { return r.y; }), top: run[0].y, bottom: run[n - 1].y, sp: (run[n - 1].y - run[0].y) / (n - 1),
-        x0: Math.min.apply(null, run.map(function (r) { return r.a; })), x1: Math.max.apply(null, run.map(function (r) { return r.b; })) });
+  // A staff line runs unbroken. Things drawn at one height with gaps between them are separate lines: beams, or
+  // the two halves of a line of music that is broken before a coda.
+  var whole = [];
+  rows.forEach(function (r) {
+    var cur = null;
+    r.parts.sort(function (p, q) { return p.a - q.a; }).forEach(function (s) {
+      if (cur && s.a <= cur.b + 12) cur.b = Math.max(cur.b, s.b); else whole.push(cur = { y: r.y, a: s.a, b: s.b });
+    });
+  });
+  rows = whole.filter(function (r) { return r.b - r.a > 45; });   // a coda can be a single short bar
+  rows.sort(function (p, q) { return p.y - q.y; });
+  // The lines of one staff start and end together. Sorting the lines by where they start and end first keeps a
+  // beam that lies one space above a staff, or the staves of a coda set beside the main line, from muddling the count.
+  var staves = [], groups = [];
+  rows.forEach(function (r) {
+    var g = null; groups.forEach(function (o) { if (!g && Math.abs(o.a - r.a) < 4 && Math.abs(o.b - r.b) < 4) g = o; });
+    if (g) g.rows.push(r); else groups.push({ a: r.a, b: r.b, rows: [r] });
+  });
+  groups.forEach(function (g) {
+    var rs = g.rows, i = 0;
+    while (i < rs.length - 1) {
+      var gap = rs[i + 1].y - rs[i].y, j = i + 1;
+      if (gap < 3 || gap > 26) { i++; continue; }
+      while (j + 1 < rs.length && Math.abs((rs[j + 1].y - rs[j].y) - gap) < gap * 0.15) j++;
+      var n = j - i + 1;
+      if (n >= 4 && n <= 8) {
+        var run = rs.slice(i, j + 1);
+        staves.push({ ys: run.map(function (r) { return r.y; }), top: run[0].y, bottom: run[n - 1].y, sp: (run[n - 1].y - run[0].y) / (n - 1),
+          x0: Math.min.apply(null, run.map(function (r) { return r.a; })), x1: Math.max.apply(null, run.map(function (r) { return r.b; })) });
+      }
+      i = j > i + 1 ? j : i + 1;
     }
-    i = j > i + 1 ? j : i + 1;
-  }
+  });
+  // top to bottom; staves standing side by side on one line go left to right
+  staves.sort(function (p, q) { return Math.abs(p.top - q.top) > 12 ? p.top - q.top : p.x0 - q.x0; });
   return staves;
 }
 
@@ -1122,11 +1143,77 @@ var MUSIC_FONT = /maestro|bravura|petaluma|sonata|leland|finale|jazz|engraver|no
 
 var STD_E = { 4: [43, 38, 33, 28], 5: [43, 38, 33, 28, 23], 6: [64, 59, 55, 50, 45, 40], 7: [64, 59, 55, 50, 45, 40, 35], 8: [64, 59, 55, 50, 45, 40, 35, 30] };
 
+// "Print to PDF" drivers keep the music font's own character codes, in a private range. Bring those back to the
+// characters the font was built on (Mac Roman), which is what the tables below are written in.
+var MAC_HIGH = "\u00c4\u00c5\u00c7\u00c9\u00d1\u00d6\u00dc\u00e1\u00e0\u00e2\u00e4\u00e3\u00e5\u00e7\u00e9\u00e8\u00ea\u00eb\u00ed\u00ec\u00ee\u00ef\u00f1\u00f3\u00f2\u00f4\u00f6\u00f5\u00fa\u00f9\u00fb\u00fc" +
+  "\u2020\u00b0\u00a2\u00a3\u00a7\u2022\u00b6\u00df\u00ae\u00a9\u2122\u00b4\u00a8\u2260\u00c6\u00d8\u221e\u00b1\u2264\u2265\u00a5\u00b5\u2202\u2211\u220f\u03c0\u222b\u00aa\u00ba\u03a9\u00e6\u00f8" +
+  "\u00bf\u00a1\u00ac\u221a\u0192\u2248\u2206\u00ab\u00bb\u2026\u00a0\u00c0\u00c3\u00d5\u0152\u0153\u2013\u2014\u201c\u201d\u2018\u2019\u00f7\u25ca\u00ff\u0178\u2044\u20ac\u2039\u203a\ufb01\ufb02" +
+  "\u2021\u00b7\u201a\u201e\u2030\u00c2\u00ca\u00c1\u00cb\u00c8\u00cd\u00ce\u00cf\u00cc\u00d3\u00d4\uf8ff\u00d2\u00da\u00db\u00d9\u0131\u02c6\u02dc\u00af\u02d8\u02d9\u02da\u00b8\u02dd\u02db\u02c7";
+function plainSymbols(pages) {
+  pages.forEach(function (pd) { pd.texts.forEach(function (t) {
+    if (t.s.length !== 1 || t.sym) return;
+    var c = t.s.charCodeAt(0);
+    if (c < 0xf021 || c > 0xf0ff || c === 0xf0de) return;   // (the coda sign is looked for under its raw code)
+    c -= 0xf000;
+    t.s = c < 0x80 ? String.fromCharCode(c) : MAC_HIGH.charAt(c - 0x80);
+    t.sym = true; t.face = "Maestro";
+  }); pd.texts = pd.texts.filter(function (t) { return t.s !== "\uf020"; }); });   // (a space in that range is nothing)
+}
+
+/* ---------- Tuning ----------
+   Read from the heading: "Drop D", single strings ("6 - C", "5 - G": the string number, then the note it is tuned
+   to), a full list ("Tuning 6th - 1st: D A D F# A D") and "Tune all strings down 1/2 step". A string goes to the
+   nearest note of that name. Returns the open strings as MIDI notes, highest string first. */
+var NOTE_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+// What a natural harmonic sounds like, in frets above the open string: touching at the 7th fret rings an octave
+// and a fifth up, at the 5th two octaves. At the 12th and above it sounds as the fret reads.
+var HARMONIC = { 3: 31, 4: 28, 5: 24, 7: 19, 9: 28 };
+function readTuning(pd, bottom, nStr, info) {
+  var tuning = (STD_E[nStr] || STD_E[6]).slice(), std = tuning.slice(), n = tuning.length;
+  var ts = pd.texts.filter(function (t) { return t.y < bottom && t.h < 15 && t.x < pd.width * 0.45 && !MUSIC_FONT.test(t.face || ""); }).sort(function (a, b) { return a.y - b.y || a.x - b.x; }), rows = [];
+  ts.forEach(function (t) { var r = rows[rows.length - 1]; if (r && Math.abs(r.y - t.y) < 3.5) r.items.push(t); else rows.push({ y: t.y, items: [t] }); });
+  var near = function (i, pc) { var d = ((pc - tuning[i]) % 12 + 12) % 12; tuning[i] += d > 6 ? d - 12 : d === 6 ? -6 : d; };
+  var pcOf = function (letter, acc) { return NOTE_PC[letter] + (acc === "#" || acc === "\u266f" ? 1 : acc === "b" || acc === "\u266d" ? -1 : 0); };
+  if (info.dropD && n >= 6) tuning[n - 1] -= 2;
+  var all = "";
+  rows.forEach(function (r) {
+    r.items.sort(function (a, b) { return a.x - b.x; });
+    var line = "", end = null, xs = [];
+    r.items.forEach(function (t) { if (end !== null && t.x - end > t.h * 0.25) { line += " "; xs.push(t.x); } for (var q = 0; q < t.s.length; q++) xs.push(t.x); line += t.s; end = t.x + t.w; });
+    all += " " + line;
+    // "6 - C": only in the left of the heading, where tunings are printed (a subtitle may hold "5 - D" too)
+    var re = /(^|[^0-9A-Za-z])([1-8])\s*-\s*([A-G])([#b\u266f\u266d])?(?![A-Za-z])/g, mt;
+    while ((mt = re.exec(line))) {
+      var at = mt.index + mt[1].length, str = +mt[2];
+      if (str > n) continue;
+      tuning[str - 1] = std[str - 1]; near(str - 1, pcOf(mt[3], mt[4]));
+    }
+  });
+  var list = all.replace(/\s+/g, "").match(/[Tt]uning6th-1st:?((?:[A-G][#b\u266f\u266d]?){4,8})/);
+  if (list) {
+    var names = list[1].match(/[A-G][#b\u266f\u266d]?/g);
+    if (names.length >= n) names.slice(0, n).forEach(function (nm, i) { var si = n - 1 - i; tuning[si] = std[si]; near(si, pcOf(nm[0], nm[1])); });
+  }
+  var down = all.replace(/\s+/g, "").match(/tuned?(?:down)?(?:all)?(?:strings?)?(?:down)?a?(1\/2|half|whole|1)-?step/i);
+  info.shift = down ? (/whole|^1$/i.test(down[1]) ? -2 : -1) : 0;
+  for (var i = 0; i < n; i++) tuning[i] += info.shift;
+  var NAME = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];   // spelled as on the fretboard and the tuner
+  info.tuningName = tuning.some(function (v, i) { return v !== std[i]; }) ? tuning.slice().reverse().map(function (v) { return NAME[((v % 12) + 12) % 12]; }).join(" ") : "";
+  return tuning;
+}
+
 // pages: output of getPageData. Returns null when no engraved tab is found.
 function extractEngraved(pages) {
+  plainSymbols(pages);
   var head = pages.length ? textLines(pages[0].texts.filter(function (t) { return t.y < pages[0].height * 0.3; })).join("\n") : "";
   var tm = head.match(/=\s*(\d{2,3})\b/), cm = head.match(/capo\s*(\d{1,2})/i);
-  var info = { tempo: tm ? +tm[1] : null, capo: cm ? +cm[1] : 0, dropD: /drop\s*d\b/i.test(head), tempoWord: null, tempoGuess: null, tempoUnit: 1 };
+  var info = { tempo: tm ? +tm[1] : null, capo: cm ? +cm[1] : 0, dropD: /drop\s*d\b/i.test(head), tempoWord: null, tempoGuess: null, tempoUnit: 1, openFix: null };
+  // a capo that leaves one string out ("Capo 2 except 1st string", "Capo 5 + Capo 7 (except 1st string)"): the tab
+  // counts frets from the main capo, and a 0 on the string left out is that string's own, lower, open note
+  var pc = head.match(/capo\s*(\d{1,2})\s*\+\s*capo\s*(\d{1,2})\s*\(?\s*except\s*(\d)/i), pc1 = !pc && head.match(/capo\s*(\d{1,2})\s*\(?\s*except\s*(\d)/i);
+  info.swing = /(^|\n)\s*swing\b/i.test(head) || /\bswing\s*(8ths|eighths)?\s*($|\n)/i.test(head);
+  if (pc) { info.capo = +pc[2]; info.openFix = { line: +pc[3] - 1, by: +pc[1] - +pc[2] }; }
+  else if (pc1) { info.capo = +pc1[1]; info.openFix = { line: +pc1[2] - 1, by: -pc1[1] }; }
   // the note the tempo counts: "q = 78" is quarter notes, "q. = 55" dotted quarters, "h = 60" half notes
   var tu = head.match(/(?:^|[\s(])([qhew\u0152\u00d3\ueca5\ueca3\ueca7\ueca2\u2669])\s*([.\uecb7])?\s*=\s*\d{2,3}\b/m);
   if (tu) info.tempoUnit = noteValue(tu[1]) * (tu[2] ? 1.5 : 1);
@@ -1137,6 +1224,8 @@ function extractEngraved(pages) {
     });
   }
   var systems = [], sig = null, nStr = 0, otherDigits = {};
+  // one PDF export shifts the music font's plain characters down by one and shows them as Greek letters
+  var shifted = pages.some(function (pd) { return pd.texts.some(function (t) { return t.s.length === 1 && /[\u2200\u03a5\u03b9\u0399\u03b1\u03bc\u03d6]/.test(t.s) && MUSIC_FONT.test(t.face || ""); }); });
   pages.forEach(function (pd, pi) {
     var staves = findStaves(pd), vs = pd.segs.filter(function (s) { return !s.h; });
     var digits = pd.texts.filter(function (t) { return /^\d+$/.test(t.s); });
@@ -1149,15 +1238,26 @@ function extractEngraved(pages) {
         on.push({ line: li, x: t.x, w: t.w, s: t.s, h: t.h });
       });
       if (!(on.length >= 5 || (n !== 5 && on.length >= 1))) return;
+      // fingering numbers printed among the notes don't make a notation staff a tab staff
+      var sym = pd.texts.filter(function (t) { return t.s.length === 1 && !/[0-9]/.test(t.s) && MUSIC_FONT.test(t.face || "") && HEAD_KIND[t.s] !== "x" && t.y > st.top - st.sp && t.y < st.bottom + st.sp && t.x > st.x0 && t.x < st.x1; }).length;
+      if (sym > on.length || (n === 5 && sym >= 5)) return;
       st.tab = true;
+      var onHs = on.map(function (d) { return d.h; }).sort(function (a, b) { return a - b; }), onH = onHs[onHs.length >> 1];
+      // an X on a tab line is a percussive hit: it takes its place in the rhythm but has no pitch
+      pd.texts.forEach(function (t) {
+        if (t.s.length !== 1 || HEAD_KIND[t.s] !== "x" || !MUSIC_FONT.test(t.face || "")) return;
+        var r = (t.y - 0.9 - st.top) / st.sp, li = Math.round(r);
+        if (li < 0 || li >= n || Math.abs(r - li) > 0.3 || t.x < st.x0 - 2 || t.x > st.x1 + 2) return;
+        on.push({ line: li, x: t.x, w: t.w, s: "x", h: onH, dead: true });
+      });
       // join the digits of two-digit frets
       on.sort(function (a, b) { return a.line - b.line || a.x - b.x; });
       var notes = [];
       on.forEach(function (d) {
         var p = notes[notes.length - 1];
-        if (p && p.line === d.line && Math.abs(d.x - p.x) < d.w * 0.5) return;   // same number drawn twice
-        if (p && p.line === d.line && p.s !== "0" && Math.abs(p.h - d.h) < 0.6 && d.x - (p.x + p.w) < d.w * 0.3 && +(p.s + d.s) <= 24) { p.s += d.s; p.w = d.x + d.w - p.x; }
-        else notes.push({ line: d.line, x: d.x, w: d.w, s: d.s, h: d.h });
+        if (p && p.line === d.line && (Math.abs(d.x - p.x) < d.w * 0.5 || Math.abs(d.x - p.lx) < d.w * 0.5)) return;   // same number drawn twice
+        if (p && p.line === d.line && p.s !== "0" && Math.abs(p.h - d.h) < 0.6 && d.x - (p.x + p.w) < d.w * 0.3 && +(p.s + d.s) <= 24) { p.s += d.s; p.w = d.x + d.w - p.x; p.lx = d.x; }
+        else notes.push({ line: d.line, x: d.x, lx: d.x, w: d.w, s: d.s, h: d.h, dead: !!d.dead });
       });
       // barlines that cross the whole tab staff; a double or repeat barline keeps both of its edges
       var bars = [];
@@ -1177,16 +1277,31 @@ function extractEngraved(pages) {
       });
       // time signatures: two digits stacked on the notation staff above
       var above = null, sigs = [], used = [];
-      staves.forEach(function (o) { if (!o.tab && o.bottom < st.top && st.top - o.bottom < 160 && (!above || o.bottom > above.bottom)) above = o; });
+      // the notation staff this tab belongs to: the nearest one above it (the widest, if two stand side by side)
+      staves.forEach(function (o) {
+        if (o.tab || o.bottom >= st.top || st.top - o.bottom >= 160 || o.x1 < st.x0 + 10 || o.x0 > st.x1 - 10) return;
+        if (!above || o.bottom > above.bottom + 4 || (Math.abs(o.bottom - above.bottom) <= 4 && o.x1 - o.x0 > above.x1 - above.x0)) above = o;
+      });
       if (above) {
-        var cand = digits.filter(function (t) { return t.y > above.top - above.sp && t.y < above.bottom + above.sp && t.s.length <= 2 && t.h >= above.sp * 3; });
+        // the digits of "12" are printed one by one: join neighbours on one level into a number first
+        var cand = [];
+        // (in the shifted export a zero comes out as "/")
+        var zeros = !shifted ? [] : pd.texts.filter(function (t) { return t.s === "/" && MUSIC_FONT.test(t.face || ""); }).map(function (t) { return { s: "9", x: t.x, y: t.y, w: t.w, h: t.h, font: t.font }; });
+        digits.concat(zeros).filter(function (t) { return t.y > above.top - above.sp && t.y < above.bottom + above.sp && t.s.length <= 2 && t.h >= above.sp * 3; })
+          .sort(function (a, b) { return a.y - b.y || a.x - b.x; }).forEach(function (t) {
+            var c = cand[cand.length - 1];
+            if (c && c.font === t.font && Math.abs(c.y - t.y) < 1 && t.x - c.x1 < t.w * 0.35 && t.x > c.x1 - t.w * 0.5) { c.s += t.s; c.x1 = t.x + t.w; c.items.push(t); }
+            else cand.push({ s: t.s, x: t.x, x1: t.x + t.w, y: t.y, font: t.font, items: [t] });
+          });
+        var bump = function (str) { return +str.replace(/\d/g, function (d) { return (+d + 1) % 10; }); };
         cand.forEach(function (lo) {
           cand.forEach(function (up) {
             var dy = lo.y - up.y;
-            if (lo.font !== up.font || Math.abs(lo.x - up.x) > 3 || dy < above.sp * 1.4 || dy > above.sp * 2.6) return;
+            if (lo.font !== up.font || Math.abs((lo.x + lo.x1) / 2 - (up.x + up.x1) / 2) > 3.5 || dy < above.sp * 1.4 || dy > above.sp * 2.6) return;
             var num = +up.s, den = +lo.s, ok = function (d) { return [1, 2, 4, 8, 16].indexOf(d) >= 0; };
-            if (!ok(den) && ok(den + 1)) { num++; den++; }   // some notation fonts export digits shifted by one
-            if (ok(den) && num >= 1 && num <= 16) { sigs.push({ x: lo.x, beats: num * 4 / den }); used.push(lo, up); }
+            // this export prints every digit of the music font one lower than it is ("3 over 3" for 4/4, "01 over 7" for 12/8)
+            if (shifted || (!ok(den) && ok(bump(lo.s)))) { num = bump(up.s); den = bump(lo.s); }
+            if (ok(den) && num >= 1 && num <= 24) { sigs.push({ x: lo.x, beats: num * 4 / den, num: num, den: den }); lo.items.concat(up.items).forEach(function (t) { used.push(t); }); }
           });
         });
         var mid = (above.top + above.bottom) / 2;
@@ -1219,11 +1334,14 @@ function extractEngraved(pages) {
       var sarcs = (pd.arcs || []).filter(function (a) { return a.y1 > st.top - st.sp * 2.2 && a.y0 < st.bottom + st.sp && a.y1 - a.y0 < st.sp * 1.2 && a.x1 - a.x0 < 60; });
       var sdiag = (pd.diags || []).filter(function (d) { return d.y0 > st.top - st.sp && d.y1 < st.bottom + st.sp && d.y1 - d.y0 < st.sp * 1.6; });
       var parens = pd.texts.filter(function (t) { return t.s === "(" && t.y > st.top - st.sp && t.y < st.bottom + st.sp; });
+      // a number in angle brackets is a harmonic: touch the string there instead of pressing it
+      var angles = pd.texts.filter(function (t) { return t.s === "\u2039" && t.y > st.top - st.sp && t.y < st.bottom + st.sp; });
       Object.keys(byLine).forEach(function (li) {
         var row = byLine[li].sort(function (a, b) { return a.x - b.x; }), ly = st.top + li * st.sp;
         row.forEach(function (q, qi) {
           var qc = q.x + q.w / 2, p = row[qi - 1];
           if (parens.some(function (t) { return Math.abs(t.y - q.h * 0.36 - ly) < st.sp * 0.5 && q.x - t.x > 0 && q.x - t.x < q.w * 1.6; })) q.tied = true;
+          if (angles.some(function (t) { return Math.abs(t.y - q.h * 0.36 - ly) < st.sp * 0.5 && q.x - t.x - t.w > -1.5 && q.x - t.x - t.w < 5.5; })) q.harm = true;
           if (!p) return;
           var pc = p.x + p.w / 2;
           if (sarcs.some(function (a) { var ay = (a.y0 + a.y1) / 2; return ay > ly - st.sp * 1.6 && ay < ly + st.sp * 0.6 && Math.abs(a.x0 - pc) < 5.5 && Math.abs(a.x1 - qc) < 5.5; })) q.legato = true;
@@ -1241,7 +1359,10 @@ function extractEngraved(pages) {
         notes.forEach(function (nt) {
           if (nt.cx < xa + 1 || nt.cx >= xb) return;
           var c = cols[cols.length - 1];
-          if (c && nt.cx - c.cx < 2.5) c.notes.push(nt); else cols.push({ cx: nt.cx, x: nt.cx - dw / 2, notes: [nt] });
+          // one column: centres agree, or (beside a two-digit fret, where the numbers are lined up on one edge)
+          // the numbers overlap for most of their width
+          var over = c && c.notes.some(function (o) { return Math.min(o.x + o.w, nt.x + nt.w) - Math.max(o.x, nt.x) > Math.min(o.w, nt.w) * 0.6 && Math.abs(o.h - nt.h) < 0.6 && o.line !== nt.line; });
+          if (c && (nt.cx - c.cx < 2.5 || over)) c.notes.push(nt); else cols.push({ cx: nt.cx, x: nt.cx - dw / 2, notes: [nt] });
         });
         // the clef, key and time at the start of a line, closed off by a start-repeat barline, is not a bar
         if (!cols.length && !measures.length && m === 0 && (bars[1].startRep || xb - xa < 64)) continue;
@@ -1275,11 +1396,10 @@ function extractEngraved(pages) {
     c.small = c.notes.every(function (nt) { return nt.h < medH * 0.9; });
     c.grace = c.small || !!(nx && nx.x - c.x < c.notes[0].w * 1.4);
   }); }); });
-  var tuning = (STD_E[nStr] || STD_E[6]).slice();
-  if (info.dropD && nStr >= 6) tuning[5] -= 2;
+  var tuning = readTuning(pages[0], systems[0].page === 0 ? systems[0].sysTop + 12 : pages[0].height * 0.3, nStr, info);
   // a typeface that also prints 1s, 2s and 4s beside the notes is fingering, so its 3s are not triplet marks
   systems.forEach(function (s) { s.measures.forEach(function (m) { m.tuplets = m.tuplets.filter(function (u) { return (otherDigits[u.key] || 0) < 3; }); }); });
-  var eng = { systems: systems, info: info, tuning: tuning, nStr: nStr, count: count, lead: lead, lead1: lead1 };
+  var eng = { systems: systems, info: info, tuning: tuning, nStr: nStr, count: count, lead: lead, lead1: lead1, shifted: shifted };
   readMarks(pages, eng);
   buildSlots(pages, eng);
   return eng;
@@ -1291,16 +1411,33 @@ function extractEngraved(pages) {
 function readMarks(pages, eng) {
   var all = [];
   eng.systems.forEach(function (s, si) { s.measures.forEach(function (m) { all.push(m); }); });
-  // the line of music a mark belongs to: the nearest one below it on the page
-  var sysAt = function (pi, y) {
+  // the line of music a mark belongs to: the nearest one below it on the page (of two side by side, the one it is over)
+  var sysAt = function (pi, y, x) {
     var best = null;
-    eng.systems.forEach(function (s) { if (s.page === pi && y < s.top && y > s.sysTop - 48 && (!best || s.top < best.top)) best = s; });
+    eng.systems.forEach(function (s) { if (s.page === pi && y < s.top && y > s.sysTop - 48 && x > s.x0 - 30 && x < s.x1 + 30 && (!best || s.top < best.top)) best = s; });
     return best;
+  };
+  // a coda label stands at the start of its line, which may begin part-way across the page
+  var sysStart = function (pi, y, x) {
+    var best = null;
+    eng.systems.forEach(function (s) { if (s.page === pi && y < s.top && y > s.sysTop - 48 && s.x0 > x - 25 && s.x0 - x < 60 && (!best || s.top < best.top)) best = s; });
+    return best || sysAt(pi, y, x);
+  };
+  // "D.S. al Coda" and its kin are often printed under the end of the line they finish, which puts them just
+  // above the next line: such a mark goes with whichever is nearer
+  var sysNear = function (pi, y, x, xr) {
+    var below = sysAt(pi, y, x), above = null;
+    eng.systems.forEach(function (s) { if (s.page === pi && y > s.bottom && y - s.bottom < 42 && x > s.x0 - 30 && x < s.x1 + 30 && (!above || s.bottom > above.bottom)) above = s; });
+    if (!above || !below) return above || below;
+    // the mark ends flush with the barline of its bar: take the line where that fits best
+    var off = function (s) { var m = barAt(s, x); return m ? Math.abs(xr - m.xb) : 1e9; }, da = off(above), db = off(below);
+    if (Math.abs(da - db) > 12) return da < db ? above : below;
+    return y - above.bottom < (below.sysTop + 3 * below.nsp) - y ? above : below;
   };
   var barAt = function (s, x) {
     var hit = null;
     s.measures.forEach(function (m) { if (x >= m.xa - 8 && (!hit || m.xa - 8 <= x)) hit = m; });
-    return hit;
+    return hit || s.measures[0];   // a sign over the clef at the start of the line belongs to its first bar
   };
   pages.forEach(function (pd, pi) {
     // words: neighbouring letters of one size on one line
@@ -1312,16 +1449,19 @@ function readMarks(pages, eng) {
     });
     var toCodaWords = [];
     words.forEach(function (w) {
-      var s = sysAt(pi, w.y); if (!s) return;
-      var txt = w.s.replace(/\s+/g, " ").trim(), low = txt.toLowerCase().replace(/\s+/g, ""), m = barAt(s, (w.x0 + w.x1) / 2);
+      var txt = w.s.replace(/\s+/g, " ").trim(), low = txt.toLowerCase().replace(/\s+/g, ""), wx = (w.x0 + w.x1) / 2;
+      var s = /^(d\.?s|d\.?c|dalsegno|dacapo|fine$)/.test(low) ? sysNear(pi, w.y, wx, w.x1) : /^coda\d?$/.test(low) ? sysStart(pi, w.y, w.x0) : sysAt(pi, w.y, wx); if (!s) return;
+      var m = barAt(s, wx);
       if (!m) return;
       var jm;
-      if ((jm = low.match(/^(d\.?s\.?|dalsegno|d\.?c\.?|dacapo)(al(coda|fine))?\.?$/))) {
-        m.jump = { from: /^d\.?c|^dacapo/.test(jm[1]) ? "start" : "segno", until: jm[3] || "end" };
+      // "D.S. al Coda", "D.C. al Fine", and the numbered kind in pieces with two codas: "D.S. 2 al Coda 2"
+      if ((jm = low.match(/^(d\.?s\.?|dalsegno|d\.?c\.?|dacapo)(\d)?(?:al(coda|fine)(\d)?)?(?:x(\d))?\.?$/))) {
+        m.jump = { from: /^d\.?c|^dacapo/.test(jm[1]) ? "start" : "segno", seg: +jm[2] || 0, until: jm[3] || "end", k: +jm[4] || 0, times: +jm[5] || 1 };
       }
-      else if (/^to(the)?coda/.test(low)) { m.toCoda = true; toCodaWords.push(w); }
-      else if (low === "coda") m.codaHead = true;
+      else if ((jm = low.match(/^\(?to(?:the)?coda(\d)?(?:[,&](\d))?/))) { m.toCoda = true; m.toCodaK = [jm[1], jm[2]].filter(Boolean).map(Number); toCodaWords.push(w); }
+      else if ((jm = low.match(/^coda(\d)?$/))) { m.codaHead = true; m.codaK = +jm[1] || 0; }
       else if (low === "fine") m.fine = true;
+      else if (low === "ending") m.endingHead = true;
       else if ((jm = low.match(/^(?:play)?(\d)(?:x|times)$|^(?:play)?x(\d)$/))) m.passes = +(jm[1] || jm[2]);
       // a metric modulation: two note values either side of "="
       var eq = w.items.findIndex ? w.items.findIndex(function (t) { return t.s === "="; }) : -1;
@@ -1332,7 +1472,10 @@ function readMarks(pages, eng) {
           return v * (dot ? 1.5 : 1);
         };
         var a = side(w.items.slice(0, eq)), b = side(w.items.slice(eq + 1));
-        if (a && b && !/\d/.test(w.items.slice(eq + 1).map(function (t) { return t.s; }).join(""))) m.modulate = b / a;
+        var after = w.items.slice(eq + 1).map(function (t) { return t.s; }).join(""), tn = after.match(/^\s*(\d{2,3})(?!\d)/);
+        if (a && b && !/\d/.test(after)) m.modulate = b / a;
+        // a new tempo printed part-way through: "q = 60" over a bar
+        else if (a && tn && +tn[1] >= 20 && +tn[1] <= 320) m.tempoMark = { n: +tn[1], u: a };
       }
       // the little notes in a tempo mark or modulation are not rests or notes of the music
       if (eq >= 0) w.items.forEach(function (t) { t.mark = true; });
@@ -1340,44 +1483,65 @@ function readMarks(pages, eng) {
     // segno and coda signs
     pd.texts.forEach(function (t) {
       if (t.s.length !== 1) return;
-      var isSegno = /[\u2203\ue047\ud834]/.test(t.s) || (t.s === "%" && MUSIC_FONT.test((t.face || "") + t.font));
+      // (in the shifted export "%" is an ordinary treble clef and the segno comes out as "\u2203")
+      var isSegno = /[\u2203\ue047\ud834]/.test(t.s) || (t.s === "%" && !eng.shifted && MUSIC_FONT.test((t.face || "") + t.font));
       var isCoda = /[\uf0de\ue048\u2295]/.test(t.s);
       if (!isSegno && !isCoda) return;
-      var s = sysAt(pi, t.y); if (!s) return;
+      var s = isCoda ? sysStart(pi, t.y, t.x) : sysAt(pi, t.y, t.x + t.w / 2); if (!s) return;
       var m = barAt(s, t.x + t.w / 2); if (!m) return;
       if (isSegno) m.segno = true;
       else if (!toCodaWords.some(function (w) { return Math.abs(w.y - t.y) < 12 && t.x > w.x0 - 40 && t.x < w.x1 + 40; })) m.codaHead = true;
     });
   });
   // the length of a beat: what the tempo counts (a dotted quarter in 6/8), changed by any metric modulation
-  var unit = eng.info.tempoUnit || 1;
-  all.forEach(function (m) { m.unitIn = unit; if (m.modulate) unit *= m.modulate; m.unit = unit; });
+  // Bars are timed in beats of the opening tempo, so a later tempo mark is kept as a change in the length of a beat:
+  // "q = 120" after an opening "q = 60" makes a beat two quarter notes long from there on.
+  var unit = eng.info.tempoUnit || 1, base = eng.info.tempo, marks = 0;
+  all.forEach(function (m, i) {
+    m.unitIn = unit;
+    if (m.tempoMark && !base) { base = eng.info.tempo = m.tempoMark.n; unit = eng.info.tempoUnit = m.tempoMark.u; m.unitIn = unit; }   // no tempo in the heading: the first one found counts
+    if (m.tempoMark && base) { var nu = m.tempoMark.n * m.tempoMark.u / base; if (Math.abs(nu - unit) > 1e-6) { unit = nu; m.unitSet = true; if (i) marks++; } }
+    else if (m.modulate) { unit *= m.modulate; m.unitSet = true; }
+    m.unit = unit;
+  });
+  eng.info.tempoChanges = marks;
+  if (eng.info.swing) all.forEach(function (m) { m.swing = true; });
 }
 
 /* ---------- Reading the notation staff ----------
    The tab says which notes; the notation above it says how long. For every moment in a bar (a "slot") we note the
    shortest note that starts there, from its beams, flags and notehead, plus rests and tied notes the tab leaves out. */
-var REST_LEN = { "\u0152": 24, "\u2030": 12, "\u2248": 6, "\u00ae": 3, "\u00d3": 48, "\ue4e4": 48, "\ue4e5": 24, "\ue4e6": 12, "\ue4e7": 6, "\ue4e8": 3 };
+var REST_LEN = { "\u0152": 24, "\u2030": 12, "\u2248": 6, "\u00ae": 3, "\u2191": 3, "\u00d3": 48, "\ue4e4": 48, "\ue4e5": 24, "\ue4e6": 12, "\ue4e7": 6, "\ue4e8": 3 };
 var WHOLE_REST = { "\u2211": 1, "\ue4e3": 1 };
 var FLAG_LEN = { "j": 12, "J": 12, "\u03b9": 12, "\u0399": 12, "\ue240": 12, "\ue241": 12, "r": 6, "R": 6, "\u03b8": 6, "\u0398": 6, "\ue242": 6, "\ue243": 6, "\ue244": 3, "\ue245": 3 };
 var DOT_CH = { ".": 1, "k": 1, "\u2212": 1, "\ue1e7": 1 };
+// noteheads of the Maestro family by shape: w whole, h half, d hollow diamond (a harmonic of any length),
+// q filled (quarter or shorter), x a percussive hit
+var HEAD_KIND = { "\u03d6": "w", "w": "w", "\u02d9": "h", "\u2202": "d", "\u00b7": "d", "\u201a": "q", "\u0153": "q", "\uf8e7": "x", "\u00bf": "x" };
 
 function buildSlots(pages, eng) {
   var stat = {}, key = function (t) { return t.font + "|" + t.s; };
-  eng.systems.forEach(function (sys) {
+  eng.systems.forEach(function (sys, si) {
     var pd = pages[sys.page], xs = [];
     sys.measures.forEach(function (m) { m.cols.forEach(function (c) { xs.push(c.x); }); });
-    sys.glyphs = !sys.nsp ? [] : pd.texts.filter(function (t) { return t.s.length === 1 && !t.mark && !/\d/.test(t.s) && t.y > sys.sysTop - 12 && t.y < sys.top - 3 && t.x > sys.x0 && t.x < sys.x1; });
+    // notes can climb well above the staff: look up to the line of music above (or a fair way, at the top of a page)
+    var floor = 0;
+    eng.systems.forEach(function (o) { if (o.page === sys.page && o.bottom < sys.top - 20) floor = Math.max(floor, o.bottom + 6); });
+    sys.zoneTop = Math.max(floor, sys.sysTop - 50);
+    sys.glyphs = !sys.nsp ? [] : pd.texts.filter(function (t) { return t.s.length === 1 && !t.mark && !/\d/.test(t.s) && t.y > sys.zoneTop && t.y < sys.top - 3 && t.x > sys.x0 && t.x < sys.x1; });
     sys.glyphs.forEach(function (t) {
-      var o = stat[key(t)] = stat[key(t)] || { n: 0, al: 0, w: t.w, h: t.h };
+      var o = stat[key(t)] = stat[key(t)] || { n: 0, al: 0, w: t.w, h: t.h, music: MUSIC_FONT.test(t.face || "") };
       o.n++; if (xs.some(function (x) { return Math.abs(x - t.x) <= 0.8; })) o.al++;
+      if (t.h > o.h) { o.h = t.h; o.w = t.w; }   // the full-size shape, not a grace note seen first
     });
   });
   // noteheads are the symbols that sit exactly on the tab columns; the commonest one is the ordinary filled head
   var heads = {}, filled = null;
   Object.keys(stat).forEach(function (k) {
     var o = stat[k], ch = k.slice(k.indexOf("|") + 1);
-    if (o.al < 3 || o.al < o.n * 0.5 || FLAG_LEN[ch] || REST_LEN[ch] || WHOLE_REST[ch] || DOT_CH[ch]) return;
+    if (FLAG_LEN[ch] || REST_LEN[ch] || WHOLE_REST[ch] || DOT_CH[ch]) return;
+    if (o.music && HEAD_KIND[ch]) { heads[k] = o; if (o.al >= 3 && (!filled || o.al > stat[filled].al)) filled = k; return; }
+    if (o.al < 3 || o.al < o.n * 0.5) return;
     heads[k] = o; if (!filled || o.al > stat[filled].al) filled = k;
   });
   eng.hasNotation = !!filled;
@@ -1399,9 +1563,94 @@ function buildSlots(pages, eng) {
   eng.systems.forEach(function (sys) {
     var pd = pages[sys.page];
     var stems = pd.segs.filter(function (v) {
-      return !v.h && v.b - v.a >= 8 && v.b - v.a < 70 && v.a > sys.sysTop - 25 && v.b < sys.top - 1 && !sys.barX.some(function (x) { return Math.abs(x - v.p) < 1.2; });
+      return !v.h && v.b - v.a >= 6 && v.b - v.a < 120 && v.a > sys.zoneTop - 6 && v.b < sys.top - 1 && !sys.barX.some(function (x) { return Math.abs(x - v.p) < 1.2; });
     });
-    var beams = (pd.beams || []).filter(function (b) { return Math.min(b.y0, b.y1) > sys.sysTop - 25 && Math.max(b.y0, b.y1) < sys.top - 1; });
+    var beams = (pd.beams || []).filter(function (b) { return Math.min(b.y0, b.y1) > sys.zoneTop - 6 && Math.max(b.y0, b.y1) < sys.top - 1; });
+    var dotG = sys.glyphs.filter(function (t) { return DOT_CH[t.s]; });
+    var kindOf = function (t) { return (stat[key(t)].music && HEAD_KIND[t.s]) || (key(t) === filled ? "q" : "h"); };
+    // Everything that starts at one moment, each with its own written length: one entry per stem (a chord shares
+    // its stem), per stemless whole note and per rest. Lengths are in ticks; alt is a second possible length.
+    // Augmentation dots: each dot belongs to the nearest notehead on its left at its own height (a head on a line
+    // has its dot in the space just above, or below). Worked out for a whole bar at once, since a dot can sit
+    // right under the next note of another part.
+    var giveDots = function (m, slots) {
+      var hsAll = [], pairs = [];
+      slots.forEach(function (sl) {
+        var R = -1e9; sl.items.forEach(function (t) { if (!REST_LEN[t.s]) R = Math.max(R, t.x + t.w); });
+        sl.items.forEach(function (t) { if (!REST_LEN[t.s]) { t.nd = 0; t.ndX = t.ndY = 0; t.ndq = false; t.R = R; hsAll.push(t); } else t.nd = 0; });
+      });
+      // (the two dots of a repeat sign, beside the barline, are not note dots)
+      var dots = dotG.filter(function (d) { return d.x > m.xa + (m.startRep ? 9 : 0) && d.x < m.xb + 4 - (m.endRep ? 13 : 0); });
+      // a dot centred over or under a notehead is a staccato mark
+      // (it can also be a real dot that happens to sit under another part's note, so it is kept as a "maybe")
+      dots.forEach(function (d) { d.maybe = hsAll.some(function (t) { var dy = Math.abs(d.y - t.y); return Math.abs(d.x + d.w / 2 - t.x - t.w / 2) < 1.3 && dy > sys.nsp * 0.9 && dy < sys.nsp * 2.4; }); });
+      dots.forEach(function (d, di) { d.used = false; hsAll.forEach(function (t, hi) {
+        // dots stand in a column just right of the chord's rightmost head (a little further when a flag is in the way)
+        var dy = d.y - t.y, dx = d.x - t.x - t.w;
+        if (dx > 0.5 && d.x - t.R < 9.5 && Math.abs(dy) <= sys.nsp * 1.05) pairs.push({ d: d, t: t, c: Math.abs(dy) + (dy > 0.5 ? 0.3 : 0) + (dx < 4.5 ? 0 : 3 + dx * 0.3) });
+      }); });
+      pairs.sort(function (a, b) { return a.c - b.c; });
+      pairs.forEach(function (p) {
+        // a second dot only counts right beside the first, on the same level
+        if (p.d.used || p.t.nd > 1 || (p.t.nd && !(Math.abs(Math.abs(p.t.ndX - p.d.x) - 4.2) < 1.8 && Math.abs(p.t.ndY - p.d.y) < 0.6))) return;
+        p.d.used = true; p.t.nd++; p.t.ndX = p.d.x; p.t.ndY = p.d.y; if (p.d.maybe) p.t.ndq = true;
+      });
+      slots.forEach(function (sl) { sl.items.forEach(function (t) {
+        if (!REST_LEN[t.s]) return;
+        dots.forEach(function (d) { if (!d.used && !d.maybe && d.x - t.x > t.w * 0.7 && d.x - t.x < t.w + 9 && Math.abs(d.y - t.y) < sys.nsp * 2.2) { d.used = true; t.nd++; } });
+      }); });
+    };
+    var slotEvents = function (sl, mine) {
+      var evs = [], hs = sl.items.filter(function (t) { return !REST_LEN[t.s]; }), rs = sl.items.filter(function (t) { return REST_LEN[t.s]; });
+      var nd = hs.map(function (t) { return t.nd || 0; });
+      var dotMul = function (n) { return n >= 2 ? 1.75 : n === 1 ? 1.5 : 1; };
+      rs.forEach(function (t) { evs.push({ d: REST_LEN[t.s] * dotMul(t.nd || 0), rest: true, x: t.x, y: t.y }); });
+      // which stem each notehead hangs on: a head sits left of an up stem or right of a down stem, at the stem's end
+      var owner = hs.map(function () { return -1; });
+      var dirs = mine.map(function (v) {
+        var up = hs.some(function (t) { return Math.abs(t.x + t.w - v.p) < 1.8 && Math.abs(t.y - v.b) < 3.2; });
+        var dn = hs.some(function (t) { return Math.abs(t.x - v.p) < 1.8 && Math.abs(t.y - v.a) < 3.2; });
+        return up && !dn ? 1 : dn && !up ? -1 : up ? (v.b - v.a > 0 ? 1 : 1) : 0;
+      });
+      hs.forEach(function (t, hi) {
+        var bd = 1e9;
+        mine.forEach(function (v, vi) {
+          if (!dirs[vi] || t.y < v.a - 3.2 || t.y > v.b + 3.2) return;
+          var onL = Math.abs(t.x + t.w - v.p) < 1.8, onR = Math.abs(t.x - v.p) < 1.8;
+          if (!onL && !onR) return;
+          var d = Math.abs(t.y - (dirs[vi] > 0 ? v.b : v.a)) + ((dirs[vi] > 0) === onL ? 0 : 6);
+          if (d < bd) { bd = d; owner[hi] = vi; }
+        });
+      });
+      mine.forEach(function (v, vi) {
+        var mineH = hs.filter(function (t, hi) { return owner[hi] === vi; });
+        // two parts on the same pitch share one notehead between an up stem and a down stem
+        var anchor = function (t, w, up) { return up ? Math.abs(t.x + t.w - w.p) < 1.8 && Math.abs(t.y - w.b) < 3.2 : Math.abs(t.x - w.p) < 1.8 && Math.abs(t.y - w.a) < 3.2; };
+        if (!mineH.length && dirs[vi]) mineH = hs.filter(function (t) { return anchor(t, v, dirs[vi] > 0); });
+        if (!mineH.length) return;
+        var kinds = mineH.map(kindOf), n = 0, d, alt = 0;
+        mineH.forEach(function (t) { n = Math.max(n, nd[hs.indexOf(t)]); });
+        // when every head on this stem is shared with another stem, a dot may belong to the other part only
+        var shared = mineH.every(function (t) { return mine.some(function (w, wi) { return wi !== vi && dirs[wi] && anchor(t, w, dirs[wi] > 0); }); });
+        if (v.val) d = v.val;
+        else if (kinds.indexOf("q") >= 0 || kinds.indexOf("x") >= 0) d = 24;
+        else if (kinds.indexOf("d") >= 0) { d = 48; alt = 24; }
+        else d = 48;
+        if ((shared || mineH.some(function (t) { return t.ndq; })) && n && !alt) alt = d / dotMul(n);
+        evs.push({ d: d * dotMul(n), alt: alt * dotMul(n), up: dirs[vi] > 0, x: v.p, a: v.a, b: v.b });
+      });
+      hs.forEach(function (t, hi) {
+        if (owner[hi] >= 0) return;
+        var kd = kindOf(t), n = nd[hi];
+        if (kd === "w" || kd === "d") {   // a chord of whole notes is one thing, dotted if any of its heads is
+          var wv = evs.filter(function (e) { return e.whole; })[0];
+          if (!wv) evs.push({ d: 96 * dotMul(n), alt: kd === "d" ? 48 * dotMul(n) : 0, whole: true, x: t.x, y: t.y, n: n });
+          else if (n > wv.n) { wv.n = n; wv.d = 96 * dotMul(n); if (wv.alt) wv.alt = 48 * dotMul(n); }
+        }
+        else evs.push({ d: 0, x: t.x, y: t.y });   // a head with no stem found: length unknown
+      });
+      return evs;
+    };
     sys.measures.forEach(function (m) {
       // a real tuplet number sits right by the stems it groups; a page number or fingering further off is ignored
       m.tuplets = m.tuplets.filter(function (u) { return stems.some(function (v) { return Math.abs(v.p - u.x) < 24 && u.y > v.a - 18 && u.y < v.b + 18; }); });
@@ -1411,25 +1660,54 @@ function buildSlots(pages, eng) {
       });
       var slots = m.cols.filter(function (c) { return !c.grace; }).map(function (c) { return { x: c.x, col: c, items: [] }; });
       var graceX = m.cols.filter(function (c) { return c.grace; }).map(function (c) { return c.x; });
+      var hsM = [], rsM = [];
       sys.glyphs.forEach(function (t) {
         var ch = t.s, isRest = !!REST_LEN[ch], isHead = !!heads[key(t)];
         if (!(isRest || isHead) || t.x < m.xa + 1 || t.x > m.xb - 1) return;
         if (isHead && (t.h < nh * 0.85 || graceX.some(function (x) { return Math.abs(x - t.x) < 2.5; }))) return;
         if (isRest && sys.sigX.some(function (x) { return Math.abs(x - t.x) < 3; })) return;
+        (isRest ? rsM : hsM).push(t);
+      });
+      // noteheads printed at one moment: at the same place, or (a step apart in a chord) side by side and touching
+      hsM.sort(function (a, b) { return a.x - b.x; });
+      var groups = [];
+      hsM.forEach(function (t) {
+        var g = groups[groups.length - 1];
+        if (g && t.x - g.x <= 0.8) g.items.push(t); else groups.push({ x: t.x, xs: [t.x], items: [t] });
+      });
+      for (var gi = 0; gi + 1 < groups.length;) {
+        var A = groups[gi], B = groups[gi + 1], gdx = B.x - A.x;
+        var touch = gdx < 9 && A.items.some(function (p) { return B.items.some(function (q) {
+          var r1 = gdx / Math.max(p.w, q.w), r2 = gdx / Math.min(p.w, q.w);
+          return Math.abs(p.y - q.y) <= sys.nsp * 0.6 && ((r1 > 0.9 && r1 < 1.02) || (r2 > 0.9 && r2 < 1.02));
+        }); });
+        if (touch && A.xs.length < 2) { if (B.items.length > A.items.length) A.x = B.x; A.xs.push(B.x); A.items = A.items.concat(B.items); groups.splice(gi + 1, 1); }
+        else gi++;
+      }
+      // each tab column takes the nearest group of noteheads (they can be nudged apart by hand); a group left
+      // over is a note the tab doesn't show, such as the second half of a tie
+      groups.forEach(function (g) {
+        g.bd = 1e9; g.best = null;
+        slots.forEach(function (sl) { g.xs.forEach(function (x) { var d = Math.abs(sl.x - x); if (d < g.bd) { g.bd = d; g.best = sl; } }); });
+      });
+      slots.forEach(function (sl) {
+        var pick = null; groups.forEach(function (g) { if (g.best === sl && g.bd <= 5.9 && (!pick || g.bd < pick.bd)) pick = g; });
+        if (pick) { pick.done = true; sl.items = pick.items.slice(); }
+      });
+      groups.forEach(function (g) { if (!g.done) slots.push({ x: g.x, col: null, items: g.items.slice() }); });
+      // a rest belongs to a moment only when it stands exactly on it
+      rsM.forEach(function (t) {
         var best = null, bd = 1e9;
-        slots.forEach(function (sl) { var d = Math.abs(sl.x - t.x); if (d < bd) { bd = d; best = sl; } });
-        // same moment: on the column, or (for a notehead) pushed one head-width aside in a tight chord
-        // (pushed aside only happens to a note a step away from another note of the chord)
-        var aside = isHead && best && Math.abs(bd - nw) < 1.6 && sys.glyphs.some(function (o) { return o !== t && heads[key(o)] && Math.abs(o.x - best.x) <= 4.5 && Math.abs(o.y - t.y) <= sys.nsp * 0.6; });
-        if (best && (bd <= 4.5 || aside)) best.items.push(t);
-        else slots.push({ x: t.x, col: null, items: [t] });
+        slots.forEach(function (sl) { [sl.x].concat(sl.items.map(function (o) { return o.x; })).forEach(function (x) { var d = Math.abs(x - t.x); if (d < bd) { bd = d; best = sl; } }); });
+        if (best && bd <= 2) best.items.push(t); else slots.push({ x: t.x, col: null, items: [t] });
       });
       slots.sort(function (a, b) { return a.x - b.x; });
+      giveDots(m, slots);
       slots.forEach(function (sl, si) {
         var vals = [], plain = 0, hasFilled = false, hasHead = false;
         sl.items.forEach(function (t) {
           if (REST_LEN[t.s]) { vals.push(REST_LEN[t.s]); return; }
-          hasHead = true; if (key(t) === filled) hasFilled = true;
+          hasHead = true; if (/[qx]/.test(kindOf(t))) hasFilled = true;
         });
         var lo = sl.x, hi = sl.x;
         sl.items.forEach(function (t) { if (!REST_LEN[t.s]) { lo = Math.min(lo, t.x); hi = Math.max(hi, t.x); } });
@@ -1456,14 +1734,15 @@ function buildSlots(pages, eng) {
           var best = 0;
           mine.forEach(function (v) {
             if (v.p < t.x - 1.5 || v.p > t.x + nw + 1.5 || t.y < v.a - sys.nsp || t.y > v.b + sys.nsp) return;
-            var hv = v.val || (key(t) === filled ? 24 : 48);
+            var hv = v.val || (/[qx]/.test(kindOf(t)) ? 24 : 48);
             best = best ? Math.min(best, hv) : hv;
           });
-          return best || (key(t) === filled ? 24 : 96);
+          return best || (/[qx]/.test(kindOf(t)) ? 24 : 96);
         };
         var shortest = sl.items.filter(function (t) { return headVal(t) === sl.v; });
         sl.dotted = shortest.length ? shortest.every(hasDot) : sl.items.some(hasDot);
         sl.trip = false;
+        sl.evs = slotEvents(sl, mine);
       });
       markTuplets(m, slots, nw / 2);
       m.slots = slots;
@@ -1535,15 +1814,177 @@ function fitMeasure(g, loose, slots, lead, T, lnc) {
   return { cost: bestC, pos: pos };
 }
 
+/* ---------- Counting it out ----------
+   When every note and rest in a bar has a readable length, the rhythm needs no guessing: each part's notes follow
+   one another, so every moment in the bar starts exactly where an earlier note ends. We walk through the bar's
+   moments in order and try the possible starts; a reading only counts if the parts all come out at the bar's
+   length. A part that stops without a rest being printed (a note left ringing) is allowed but counted against. */
+function countOut(slots, T, facs) {
+  var k = slots.length, best = [], bestCost = Infinity, nodes = 0, eps = 1e-6;
+  var opts = slots.map(function (sl, i) {
+    var o = [[]];
+    (sl.evs || []).forEach(function (e, ei) {
+      if (!e.d) return;
+      var f = facs && facs[i] && facs[i][ei] ? facs[i][ei] : 1, ds = e.alt ? [e.d * f, e.alt * f] : [e.d * f], n = [];
+      o.forEach(function (c) { ds.forEach(function (d) {
+        var c2 = c.indexOf(d) < 0 ? c.concat([d]) : c;   // two notes of one length end together: one entry
+        if (!n.some(function (x) { return x.length === c2.length && x.every(function (v) { return c2.indexOf(v) >= 0; }); })) n.push(c2);
+      }); });
+      o = n.slice(0, 8);
+    });
+    return o;
+  });
+  if (opts.some(function (o) { return !o[0].length; }) ) {
+    // a moment with nothing readable in it can only be timed if some earlier note ends there
+  }
+  function rec(i, t, pend, cost, pos) {
+    if (++nodes > 6000 || cost > bestCost + eps || cost > 2.01) return;
+    opts[i].forEach(function (ds) {
+      var p2 = pend.filter(function (e) { return e > t + eps; }).concat(ds.map(function (d) { return t + d; }));
+      var ps = pos.concat([t]);
+      if (i === k - 1) {
+        var F = Math.max.apply(null, p2.concat([t]));
+        if (!p2.length || F > T + eps) return;
+        var c = cost + p2.filter(function (e) { return e < F - eps; }).length * 0.5;
+        if (c < bestCost - eps) { bestCost = c; best = []; }
+        if (c <= bestCost + eps) best.push({ pos: ps, end: F, cost: c });
+        return;
+      }
+      var ends = []; p2.forEach(function (e) { if (!ends.some(function (x) { return Math.abs(x - e) < eps; })) ends.push(e); });
+      ends.sort(function (a, b) { return a - b; });
+      ends.forEach(function (e, j) { if (e < T - eps) rec(i + 1, e, p2, cost + j, ps); });
+    });
+  }
+  if (!k) return null;
+  rec(0, 0, [], 0, []);
+  return best.length ? { sols: best, cost: bestCost } : null;
+}
+// how well a reading agrees with the printed spacing: longer notes get more room
+function spacingMiss(slots, pos, end, xb) {
+  var r = [], k = slots.length, i, sum = 0;
+  for (i = 0; i < k; i++) { var g = (i + 1 < k ? slots[i + 1].x : xb) - slots[i].x, d = (i + 1 < k ? pos[i + 1] : end) - pos[i]; r.push(Math.log(Math.max(g, 0.5)) - SPACE_EXP * Math.log(Math.max(d, 0.5))); sum += r[i]; }
+  var mean = sum / k, v = 0; r.forEach(function (x) { v += (x - mean) * (x - mean); });
+  return v / k;
+}
+// The groups a "3" (or "6") may cover: a run of neighbouring notes in one part, worth three of some note value
+function tupletRuns(m, u) {
+  var out = [], seqs = [1, -1, 0].map(function (dir) {
+    var q = [];
+    m.slots.forEach(function (sl, si) { (sl.evs || []).forEach(function (e, ei) {
+      if (!e.d) return;
+      if (e.rest || dir === 0 || (e.whole ? false : (e.up ? 1 : -1) === dir)) q.push({ si: si, ei: ei, x: sl.x, d: e.d, rest: !!e.rest });
+    }); });
+    return q;
+  });
+  seqs.forEach(function (q, qi) {
+    for (var i = 0; i < q.length; i++) {
+      var sum = 0;
+      for (var j = i; j < q.length && j < i + 7; j++) {
+        sum += q[j].d;
+        if (q[i].rest && q[j].rest && i === j) continue;
+        if ([9, 18, 36, 72, 144].indexOf(sum) < 0 || j === i) continue;
+        if (u.x < q[i].x - 6 || u.x > q[j].x + 12) continue;
+        var key = q.slice(i, j + 1).map(function (o) { return o.si + ":" + o.ei; }).join(",");
+        if (out.some(function (o) { return o.key === key; })) continue;
+        out.push({ key: key, items: q.slice(i, j + 1), off: Math.abs((q[i].x + q[j].x) / 2 + 3 - u.x) + (qi === 2 ? 4 : 0) });
+      }
+    }
+  });
+  out.sort(function (a, b) { return a.off - b.off; });
+  return out.slice(0, 4);
+}
+// Returns { pos, end, cost, full } for a bar counted out from its written note lengths, or null.
+// Notes of two parts that would collide are printed slightly apart, which looks just like two notes in a row
+// squeezed together; where that is in doubt both readings are tried and the one that adds up is kept.
+function strictBar(m, T) {
+  var base = m.slots, k = base.length;
+  if (!k || base.some(function (sl) { return !sl.evs; })) return null;
+  var pairs = [];
+  for (var i = 0; i + 1 < k; i++) if (base[i + 1].x - base[i].x < 8.3 && (!base[i].col || !base[i + 1].col)) pairs.push(i);
+  // a rest is sometimes printed right over a note of another part that comes a moment later: where a column holds
+  // both, also try the rest on its own just before the note
+  var splits = [];
+  base.forEach(function (sl, si) { if (sl.evs.some(function (e) { return e.rest; }) && sl.evs.some(function (e) { return !e.rest && e.d; })) splits.push(si); });
+  var variants = [{ mg: [], sp: [] }];
+  pairs.forEach(function (pi) { variants.push({ mg: [pi], sp: [] }); });
+  if (pairs.length > 1) variants.push({ mg: pairs.slice(), sp: [] });
+  splits.slice(0, 4).forEach(function (si) { variants.push({ mg: [], sp: [si] }); });
+  if (splits.length > 1 && splits.length <= 4) variants.push({ mg: [], sp: splits.slice() });
+  var found = null;
+  variants.slice(0, 12).some(function (v, vi) {
+    var map = [], slots = [];
+    base.forEach(function (sl, si) {
+      if (si && v.mg.indexOf(si - 1) >= 0) { var p = slots[slots.length - 1]; p.evs = p.evs.concat(sl.evs); p.col = p.col || sl.col; map.push(slots.length - 1); }
+      else if (v.sp.indexOf(si) >= 0) {
+        slots.push({ x: sl.x - 1, col: null, evs: sl.evs.filter(function (e) { return e.rest; }) });
+        slots.push({ x: sl.x, col: sl.col, evs: sl.evs.filter(function (e) { return !e.rest; }) }); map.push(slots.length - 1);
+      }
+      else { slots.push({ x: sl.x, col: sl.col, evs: sl.evs.slice() }); map.push(slots.length - 1); }
+    });
+    var r = strictSlots(slots, m.tuplets || [], T, m.xb);
+    if (!r) return false;
+    r.pos = map.map(function (j) { return r.pos[j]; }); r.merged = v.mg.length; r.split = v.sp.length;
+    if (!found || (r.full && !found.full) || (r.full === found.full && r.cost < found.cost - 1e-6)) found = r;
+    return r.full && r.cost < 1e-6;
+  });
+  return found;
+}
+function strictSlots(slots, tuplets, T, xb) {
+  var hyps = [[]], mm = { slots: slots };
+  tuplets.forEach(function (u) {
+    var runs = tupletRuns(mm, u).concat([null]), n = [];
+    hyps.forEach(function (h) { runs.forEach(function (r) { if (n.length < 24) n.push(h.concat([r])); }); });
+    hyps = n;
+  });
+  // Triplets that run on and on are often numbered only the first few times. So as a last resort, try every eighth
+  // note (or every sixteenth) of one part, or of both, as triplets; the bar still has to add up exactly.
+  [[12, 1], [12, -1], [12, 0], [6, 1], [6, -1], [6, 0]].forEach(function (w) {
+    var items = [];
+    slots.forEach(function (sl, si) { sl.evs.forEach(function (e, ei) { if (e.d === w[0] && !e.whole && (e.rest || w[1] === 0 || (e.up ? 1 : -1) === w[1])) items.push({ si: si, ei: ei }); }); });
+    if (items.length >= 3) hyps.push([{ items: items }]);
+  });
+  var found = null;
+  hyps.some(function (h, hi) {
+    var facs = {}, clash = false;
+    h.forEach(function (r) { if (r) r.items.forEach(function (o) { facs[o.si] = facs[o.si] || {}; if (facs[o.si][o.ei]) clash = true; facs[o.si][o.ei] = 2 / 3; }); });
+    if (clash) return false;
+    var res = countOut(slots, T, facs);
+    if (!res) return false;
+    var full = res.sols.filter(function (s) { return Math.abs(s.end - T) < 1e-6; });
+    var pool = full.length ? full : res.sols, seen = {}, uniq = [];
+    pool.forEach(function (s) { var key = s.pos.map(function (p) { return Math.round(p * 100); }).join(",") + "|" + Math.round(s.end * 100); if (!seen[key]) { seen[key] = 1; uniq.push(s); } });
+    uniq.forEach(function (s) { s.miss = spacingMiss(slots, s.pos, s.end, xb); });
+    uniq.sort(function (a, b) { return a.miss - b.miss; });
+    var cand = { pos: uniq[0].pos, end: uniq[0].end, cost: res.cost, full: !!full.length, choices: uniq.length, hyp: hi, nhyp: hyps.length, miss: uniq[0].miss };
+    if (!found || (cand.full && !found.full) || (cand.full === found.full && cand.cost < found.cost - 1e-6)) found = cand;
+    return cand.full && cand.cost < 1e-6;
+  });
+  return found;
+}
+
 // Works out each bar's length and the start time of every column, in ticks (24 per beat). beatsOverride forces the bar length.
 function analyzeRhythm(eng, beatsOverride) {
-  var jobs = [], firstM = true, STEP = 0.05, R = 12, SC = 0.2;
+  var jobs = [], firstM = true, STEP = 0.05, R = 12, SC = 0.2, lastM = null;
+  eng.systems.forEach(function (sys) { sys.measures.forEach(function (m) { if (m.slots.length) lastM = m; }); });
   eng.systems.forEach(function (sys, si) {
     sys.measures.forEach(function (m) {
       var slots = m.slots, k = slots.length;
-      m.T = Math.round((beatsOverride || m.sig || 4) * TPB); m.pos = null; m.pickup = false;
+      m.T = Math.round((beatsOverride || m.sig || 4) * TPB); m.pos = null; m.pickup = false; m.strict = false; m.short = false;
       var isFirst = firstM; firstM = false;
       if (!k) return;
+      // First choice: count the bar out from its written note lengths. Only when that doesn't add up do we fall
+      // back on judging the rhythm from the spacing.
+      m.tried = !!eng.hasNotation;
+      if (eng.hasNotation) {
+        var sb = strictBar(m, m.T);
+        // (a part that falls silent before the end of the bar without a rest is common and fine; one that vanishes
+        // in mid-bar is used but stays marked for a second look)
+        if (sb && sb.full && sb.cost <= 1) { m.pos = sb.pos; m.fitCost = 0; m.strict = sb.cost <= 0.5; return; }
+        // a bar that comes out short and clean: a pickup at the start, or the part-bar that completes one at the end
+        if (sb && !sb.full && sb.cost < 1e-6 && !beatsOverride && sb.end >= 3 && (isFirst || lastM === m)) {
+          m.pos = sb.pos; m.T = Math.round(sb.end); m.fitCost = 0; m.strict = true; m.pickup = isFirst; m.short = true; return;
+        }
+      }
       var g = [], loose = [], i;
       for (i = 0; i < k; i++) {
         var nx = i + 1 < k ? slots[i + 1].x : m.xb, gap = nx - slots[i].x, gr = 0;
@@ -1613,10 +2054,25 @@ function playOrder(eng, follow) {
   var list = [];
   eng.systems.forEach(function (sys, si) { sys.measures.forEach(function (m) { list.push({ m: m, si: si, mi: list.length }); }); });
   if (!follow) return list.map(function (o) { return { m: o.m, si: o.si, mi: o.mi, u: o.m.unit || 1 }; });
-  var segno = -1, k, unit = eng.info.tempoUnit || 1;
-  for (k = 0; k < list.length; k++) if (list[k].m.segno) { segno = k; break; }
-  var order = [], i = 0, start = 0, pass = 1, done = {}, jumped = null, guard = 0;
-  var codaAfter = function (from) { for (var c = from + 1; c < list.length; c++) if (list[c].m.codaHead) return c; return -1; };
+  var segnos = [], k, unit = eng.info.tempoUnit || 1;
+  for (k = 0; k < list.length; k++) if (list[k].m.segno) segnos.push(k);
+  var order = [], i = 0, start = 0, pass = 1, done = {}, jumped = null, used = {}, guard = 0;
+  // Some pieces have a "To Coda" but no D.S. or D.C.: the whole piece is repeated, and the second time round the
+  // "To Coda" leads to the closing section (marked with a coda sign, or just labelled "Ending")
+  var noJumps = !list.some(function (o) { return o.m.jump; }), hasCoda = list.some(function (o) { return o.m.codaHead; });
+  var hasTo = list.some(function (o) { return o.m.toCoda; }), played = {}, codaTrips = 0, lastJump = -1;
+  // the coda a "To Coda" leads to: the next one after it that hasn't been played yet, with the matching number
+  // when codas are numbered
+  var codaAfter = function (from, want) {
+    for (var c = from + 1; c < list.length; c++) {
+      var cm = list[c].m;
+      if (played[c]) continue;
+      if ((cm.codaHead && (!want || !cm.codaK || cm.codaK === want)) || (!hasCoda && cm.endingHead)) return c;
+    }
+    // no coda marked anywhere: it is whatever follows the bar with the "D.S. al Coda"
+    if (!hasCoda && lastJump >= 0 && lastJump + 1 < list.length && !played[lastJump + 1]) return lastJump + 1;
+    return -1;
+  };
   while (i < list.length && guard++ < 5000) {
     var m = list[i].m;
     if (m.startRep && i !== start && !jumped) { start = i; pass = 1; }
@@ -1624,10 +2080,10 @@ function playOrder(eng, follow) {
       var e = i; while (e < list.length && !list[e].m.endRep) e++;
       i = e < list.length ? e + 1 : i + 1; if (!jumped) { start = i; pass = 1; } continue;
     }
-    // the beat length goes with the music as it is played: a modulation printed on a bar changes it from there,
-    // a jump back takes the length that bar had the first time, and a coda keeps the one it was jumped from
-    if (m.modulate) unit = (m.unitIn || 1) * m.modulate;
-    order.push({ m: m, si: list[i].si, mi: list[i].mi, u: unit });
+    // the beat length goes with the music as it is played: a tempo mark or modulation printed on a bar changes it
+    // from there, a jump back takes the length that bar had the first time, and a coda keeps the one it was jumped from
+    if (m.unitSet) unit = m.unit;
+    order.push({ m: m, si: list[i].si, mi: list[i].mi, u: unit }); played[i] = true;
     if (m.endRep && !jumped) {
       // how many times round: "Play 3x" printed anywhere over the repeated bars, otherwise twice
       var want = 2;
@@ -1637,14 +2093,25 @@ function playOrder(eng, follow) {
       if (done[i] < want) { done[i]++; pass = done[i]; i = start; continue; }
       start = i + 1; pass = 1;
     }
-    if (!jumped && m.jump) {
-      jumped = m.jump.until;
-      i = m.jump.from === "segno" && segno >= 0 ? segno : 0;
+    // each jump is taken once (or as often as "x2" says); a piece with two codas has two of them. A bare "D.S."
+    // in a piece with "To Coda" marks means "al Coda"; "D.S. 2" goes with segno 2 and coda 2.
+    if (m.jump && (used[i] || 0) < m.jump.times) {
+      used[i] = (used[i] || 0) + 1; lastJump = i;
+      var until = m.jump.until === "end" && hasTo && codaAfter(-1, m.jump.seg) >= 0 ? "coda" : m.jump.until;
+      var numbered = list.some(function (o) { return o.m.codaK; });
+      if (until === "coda") codaTrips++;
+      jumped = { until: until, k: m.jump.k || (until === "coda" && numbered ? m.jump.seg || codaTrips : 0) };
+      i = m.jump.from === "segno" && segnos.length ? segnos[Math.min(Math.max(m.jump.seg, 1), segnos.length) - 1] : 0;
       unit = list[i].m.unitIn || 1;
       continue;
     }
-    if (jumped === "coda" && m.toCoda) { var c = codaAfter(i); if (c >= 0) { i = c; jumped = "end"; continue; } }
-    if (jumped === "fine" && m.fine) break;
+    if (jumped && jumped.until === "coda" && m.toCoda && (!jumped.k || !m.toCodaK || !m.toCodaK.length || m.toCodaK.indexOf(jumped.k) >= 0)) {
+      var c = codaAfter(i, jumped.k); if (c >= 0) { i = c; jumped = { until: "end", k: 0 }; continue; }
+    }
+    if (noJumps && !jumped && m.toCoda && pass > 1) {
+      var c2 = codaAfter(i, 0); if (c2 >= 0) { i = c2; jumped = { until: "end", k: 0 }; continue; }
+    }
+    if (jumped && jumped.until === "fine" && m.fine) break;
     i++;
   }
   return order;
@@ -1675,6 +2142,8 @@ var UNSURE_COST = 2.5;
 // than it is written, since engravers space a bar loosely when several voices share it. With the tab alone, it is
 // doubtful when the spacing fits no rhythm well.
 function doubtful(m) {
+  if (m.strict) return false;        // counted out exactly from the written note lengths
+  if (m.tried) return true;          // the written lengths didn't add up, so this one went by spacing
   if (m.fitCost < 0 || !m.pos) return true;
   var k = m.slots.length, known = 0, off = 0;
   m.slots.forEach(function (sl, i) {
@@ -1687,6 +2156,7 @@ function doubtful(m) {
   if (known >= k / 2) return off > 0;
   return m.fitCost >= Math.max(UNSURE_COST, k * 0.5);
 }
+var FORCE_UNSURE = typeof window !== "undefined" && window.__unsure || [];   // test hook: bars to treat as doubtful
 function barReport(eng, beatsOverride, fixes) {
   ensureAnalyzed(eng, beatsOverride);
   var out = [];
@@ -1697,12 +2167,20 @@ function barReport(eng, beatsOverride, fixes) {
         for (var k = 0; k < m.slots.length; k++) if (m.slots[k].col === c) { auto.push(m.pos ? Math.round(m.pos[k]) / TPB : 0); break; }
       });
       out.push({ mi: mi, si: si, m: m, cols: cols, pickup: !!m.pickup, autoBeats: m.T / TPB, auto: auto,
-        fixed: !!(fixes && validFix(fixes[mi], m)), unsure: cols.length > 0 && doubtful(m) });
+        fixed: !!(fixes && validFix(fixes[mi], m)), unsure: cols.length > 0 && (doubtful(m) || FORCE_UNSURE.indexOf(mi) >= 0) });
     });
   });
   return out;
 }
 
+// "Swing": the second of two eighth notes comes late, two thirds of the way through the beat. Beats that are
+// divided any finer are left as written.
+function swung(m, p) {
+  if (!m.swing || Math.round(p) % TPB !== 12) return p;
+  var b = Math.floor(p / TPB) * TPB;
+  if (m.pos.some(function (q) { var r = Math.round(q) - b; return r > 0 && r < TPB && r !== 12; })) return p;
+  return p + 4;
+}
 // Timed events for playback. Beats are quarter notes. fixes: corrections by printed bar number (see validFix).
 function engravedTimeline(eng, beatsOverride, follow, fixes) {
   ensureAnalyzed(eng, beatsOverride);
@@ -1713,14 +2191,16 @@ function engravedTimeline(eng, beatsOverride, follow, fixes) {
     var barIdx = bars.length - 1;
     m.cols.forEach(function (c) {
       var ev = { beat: t, sys: o.si, bar: barIdx, x: c.x, notes: c.notes.map(function (nt) {
-        var fret = +nt.s; if (fret > maxFret) maxFret = fret;
-        return { line: nt.line, fret: fret, midi: eng.tuning[nt.line] + fret + eng.info.capo, x: nt.x, w: nt.w, legato: !!nt.legato, slide: !!nt.slide, tied: !!nt.tied, from: nt.from };
+        var fret = nt.dead ? 0 : +nt.s; if (fret > maxFret) maxFret = fret;
+        var fixed = eng.info.openFix && eng.info.openFix.line === nt.line && fret === 0 && !nt.dead ? eng.info.openFix.by : 0;
+        if (nt.harm && HARMONIC[fret]) fixed += HARMONIC[fret] - fret;
+        return { line: nt.line, fret: fret, midi: eng.tuning[nt.line] + fret + eng.info.capo + fixed, x: nt.x, w: nt.w, legato: !!nt.legato, slide: !!nt.slide, tied: !!nt.tied, from: nt.from, dead: !!nt.dead, harm: !!nt.harm };
       }) };
       events.push(ev);
       if (c.grace) { ev.grace = true; pend.push(ev); return; }
       ev.col = main;
       if (fx) ev.beat = t + fx.at[main] / u;
-      else for (var si = 0; si < m.slots.length; si++) if (m.slots[si].col === c) { ev.beat = t + m.pos[si] / TPB / u; break; }
+      else for (var si = 0; si < m.slots.length; si++) if (m.slots[si].col === c) { ev.beat = t + swung(m, m.pos[si]) / TPB / u; break; }
       main++;
       if (pend.length) {
         // a grace note takes a sixteenth of a beat at most, shared out if there are several, and never
@@ -1737,7 +2217,7 @@ function engravedTimeline(eng, beatsOverride, follow, fixes) {
   events.sort(function (a, b) { return a.beat - b.beat; });
   return { events: events, clicks: clicks, bars: bars, total: t, maxFret: maxFret };
 }
-if (typeof module !== "undefined") module.exports = { getPageData: getPageData, extractEngraved: extractEngraved, engravedTimeline: engravedTimeline, analyzeRhythm: analyzeRhythm, playOrder: playOrder, hasRepeats: hasRepeats, barReport: barReport, validFix: validFix };
+if (typeof module !== "undefined") module.exports = { strictBar: strictBar, countOut: countOut, getPageData: getPageData, extractEngraved: extractEngraved, engravedTimeline: engravedTimeline, analyzeRhythm: analyzeRhythm, playOrder: playOrder, hasRepeats: hasRepeats, barReport: barReport, validFix: validFix };
 </script>
 
 <script>
@@ -2430,7 +2910,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     notes.forEach(function (n) {
       var g = board.next[n.line]; if (!g || n.tied) return;
       g.setAttribute("transform", "translate(" + board.mid(n.fret) + "," + (board.top + n.line * board.gap) + ")");
-      g.querySelector("text").textContent = n.fret;
+      g.querySelector("text").textContent = n.dead ? "\u00d7" : n.fret;
       g.classList.remove("off");
     });
   }
@@ -2439,7 +2919,7 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     notes.forEach(function (n) {
       var g = board.dots[n.line]; if (!g) return;
       g.setAttribute("transform", "translate(" + board.mid(n.fret) + "," + (board.top + n.line * board.gap) + ")");
-      g.querySelector("text").textContent = n.fret;
+      g.querySelector("text").textContent = n.dead ? "\u00d7" : n.fret;
       g.classList.remove("off");
     });
   }
@@ -2565,6 +3045,11 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
       // hammer-ons, pull-offs and slides have no pick attack: quieter, and eased in
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(amp * 0.6, t + 0.03);
     } else g.gain.value = amp;
+    if (n.dead) {
+      // an X in the tab: a muted, percussive hit with no real pitch. Just the first instant of the string, cut short.
+      g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(amp * 0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+      try { src.stop(t + 0.09); } catch (e) {}
+    }
     src.connect(g); g.connect(guitarGain); src.start(t, off);
     damp(n.line, t); voices[n.line] = { src: src, g: g };
     pending.push({ src: src, g: g, t: t });
@@ -2787,8 +3272,12 @@ if (typeof module !== "undefined") module.exports = { getPageData: getPageData, 
     var beatName = { 1.5: "dotted quarter", 2: "half note", 0.5: "eighth note", 3: "dotted half" }[eng.info.tempoUnit];
     if (eng.info.tempo) bits.push("tempo " + eng.info.tempo + (beatName ? " (a " + beatName + " a beat)" : ""));
     else if (eng.info.tempoWord) bits.push("tempo \u201c" + eng.info.tempoWord + "\u201d (set to " + eng.info.tempoGuess + ")");
-    if (eng.info.dropD) bits.push("Drop D");
-    if (eng.info.capo) bits.push("capo " + eng.info.capo);
+    // the tuning as read from the heading, lowest string first (the tuner's "This tab's tuning" uses the same notes)
+    if (eng.info.tuningName) bits.push((eng.info.tuningName === "D A D G B E" ? "Drop D" : "tuning " + eng.info.tuningName) + (eng.info.shift ? " (all strings down " + (eng.info.shift === -1 ? "a half step" : "a whole step") + ")" : ""));
+    if (eng.info.capo) bits.push("capo " + eng.info.capo + (eng.info.openFix ? " (except string " + (eng.info.openFix.line + 1) + ")" : ""));
+    if (eng.info.swing) bits.push("swing");
+    if (eng.info.tempoChanges) bits.push(eng.info.tempoChanges === 1 ? "a tempo change" : eng.info.tempoChanges + " tempo changes");
+    if (pdfEvents.some(function (e) { return e.notes.some(function (n) { return n.harm; }); })) bits.push("harmonics");
     var all = []; eng.systems.forEach(function (sy) { sy.measures.forEach(function (m) { all.push(m); }); });
     var jump = all.filter(function (m) { return m.jump; })[0];
     if (all.some(function (m) { return m.endRep; })) bits.push("repeat signs");
