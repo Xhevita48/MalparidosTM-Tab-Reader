@@ -154,6 +154,35 @@ h3 { font-family: var(--display); font-size: 1rem; margin: 6px 0 0; }
 #board .nextdot circle { fill: none; stroke: var(--dot); stroke-width: 2; opacity: .85; }
 #board .nextdot text { fill: var(--string); text-anchor: middle; font-weight: 700; }
 #board .nextdot.off { display: none; }
+/* The chord and fingering guide. Each fretting finger has its own colour as well as its number:
+   1 index amber, 2 middle blue, 3 ring green, 4 pinky pink; an open string is cream. All sit on the dark wood. */
+#board { --f0: #f1e7cf; --f1: #ffb020; --f2: #6cc9ff; --f3: #9fe06a; --f4: #ff94c2; }
+#board.byfinger .dot[data-f="0"] circle { fill: var(--f0); }
+#board.byfinger .dot[data-f="2"] circle { fill: var(--f2); }
+#board.byfinger .dot[data-f="3"] circle { fill: var(--f3); }
+#board.byfinger .dot[data-f="4"] circle { fill: var(--f4); }
+#board .holddot circle { fill: var(--f1); opacity: .42; }
+#board.byfinger .holddot[data-f="2"] circle { fill: var(--f2); }
+#board.byfinger .holddot[data-f="3"] circle { fill: var(--f3); }
+#board.byfinger .holddot[data-f="4"] circle { fill: var(--f4); }
+#board .holddot text { fill: #fff; font-size: 9.5px; font-weight: 700; text-anchor: middle; }
+#board .holddot.off, #board .barre.off, #board .handband.off { display: none; }
+#board .barre { fill: var(--f1); opacity: .55; }
+#board .handband { fill: #fff; opacity: .09; }
+#board.noguide .holddot, #board.noguide .barre, #board.noguide .handband, #board.noguide .chordbar { display: none; }
+.chordbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 0 2px 6px; min-height: 30px; font-size: 13px; color: var(--muted); }
+.chordbar .cb { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.chordbar .cb-l { font-size: 12px; }
+.chordbar b { color: var(--ink); font-family: var(--display); font-weight: 700; }
+.chordbar #cb-name { font-size: 22px; line-height: 1.1; min-width: 1.4em; }
+.chordbar #cb-next { font-size: 15px; }
+.chordbar .legend { margin-left: auto; gap: 10px; font-size: 12px; }
+.chordbar .fchip { display: inline-flex; align-items: center; gap: 4px; }
+.chordbar .fchip i { font: 700 11px var(--mono); width: 17px; height: 17px; border-radius: 50%; display: inline-grid; place-items: center; color: var(--dot-ink); background: var(--f1); }
+.chordbar .fchip[data-f="2"] i { background: var(--f2); } .chordbar .fchip[data-f="3"] i { background: var(--f3); } .chordbar .fchip[data-f="4"] i { background: var(--f4); }
+#board:not(.byfinger) .legend { display: none; }
+@media (max-width: 560px) { .chordbar { gap: 2px 12px; } .chordbar #cb-name { font-size: 20px; } .chordbar .legend { gap: 7px; font-size: 11px; } }
+@media (max-width: 380px) { .chordbar #cb-hand { display: none; } }   /* the shaded frets already say it */
 
 /* ----- library ----- */
 .star { border: 0; background: none; padding: 2px 4px; font-size: 20px; line-height: 1; color: var(--muted); }
@@ -645,6 +674,10 @@ h2.gap { margin-top: 10px; }
           <b id="zoomv">100%</b>
           <button id="zoomin" class="step" type="button" aria-label="Larger page">+</button>
         </span>
+        <label class="ctl" for="dotmode" title="What each dot on the fretboard is labelled with">Dots show
+          <select id="dotmode"><option value="finger" selected>Fingers</option><option value="fret">Fret numbers</option><option value="note">Note names</option></select>
+        </label>
+        <label class="ctl" for="guide" title="Names the chord being played and shows the whole hand shape on the fretboard"><input type="checkbox" id="guide" checked>Chord guide</label>
       </div>
       <div class="row strip" id="strip" hidden>
         <span id="modehint" class="hint" role="status" aria-live="polite" hidden></span>
@@ -821,8 +854,7 @@ h2.gap { margin-top: 10px; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-
-<script>window.__BUILD = "2026-12-07 22:09";</script>
+<script>window.__BUILD = "2026-12-14 15:23";</script>
 <script>
 /* Nylon-string guitar, one short recording per note (MIDI note number -> MP3, base64).
    From the FluidR3_GM soundfont, Creative Commons Attribution 3.0, as prepared for the web by the MIDI.js Soundfonts project
@@ -2221,6 +2253,230 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
 </script>
 
 <script>
+/* ---------- Chords and left-hand fingering (no DOM) ----------
+   Works from the notes alone, for either kind of tab. Two things are worked out:
+   - which chord each bar (or half bar) spells, from the notes that sound in it;
+   - where the fretting hand sits and which finger takes each note, so the fretboard can show a number per finger.
+   Both are suggestions. A tab doesn't print either, so this is the usual way a player would read it, not the only one. */
+var HAND_QUAL = [
+  { n: "", iv: [0, 4, 7], c: 0 }, { n: "m", iv: [0, 3, 7], c: 0 },
+  { n: "7", iv: [0, 4, 7, 10], c: 0.05 }, { n: "maj7", iv: [0, 4, 7, 11], c: 0.05 }, { n: "m7", iv: [0, 3, 7, 10], c: 0.05 },
+  { n: "sus4", iv: [0, 5, 7], c: 0.07 }, { n: "sus2", iv: [0, 2, 7], c: 0.07 },
+  { n: "6", iv: [0, 4, 7, 9], c: 0.08 }, { n: "m6", iv: [0, 3, 7, 9], c: 0.09 },
+  { n: "add9", iv: [0, 2, 4, 7], c: 0.07 }, { n: "m(add9)", iv: [0, 2, 3, 7], c: 0.08 },
+  { n: "dim", iv: [0, 3, 6], c: 0.08 }, { n: "aug", iv: [0, 4, 8], c: 0.1 },
+  { n: "m7♭5", iv: [0, 3, 6, 10], c: 0.09 }, { n: "dim7", iv: [0, 3, 6, 9], c: 0.1 },
+  { n: "9", iv: [0, 2, 4, 7, 10], c: 0.14 }, { n: "maj9", iv: [0, 2, 4, 7, 11], c: 0.14 }, { n: "m9", iv: [0, 2, 3, 7, 10], c: 0.14 },
+  { n: "7sus4", iv: [0, 5, 7, 10], c: 0.1 }, { n: "5", iv: [0, 7], c: 0.02, two: true }
+];
+// the usual spelling of a chord's root: flats for most major chords, sharps for the common minor ones
+var ROOT_MAJ = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+var ROOT_MIN = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"];
+
+// w: how strongly each of the 12 pitch classes is heard; bass: the lowest one. Returns { root, q, bass, score } or null.
+function nameChord(w, bass) {
+  var total = 0, distinct = 0, best = null, pc;
+  for (pc = 0; pc < 12; pc++) { total += w[pc]; if (w[pc] > 0) distinct++; }
+  if (distinct < 2) return null;
+  for (var root = 0; root < 12; root++) {
+    if (!w[root]) continue;
+    HAND_QUAL.forEach(function (q) {
+      if (q.two && distinct !== 2) return;
+      var inW = 0, miss = 0, hasBass = false;
+      q.iv.forEach(function (iv) {
+        var v = w[(root + iv) % 12];
+        inW += v; if ((root + iv) % 12 === bass) hasBass = true;
+        if (!v) miss += iv === 7 ? 0.06 : (iv === 3 || iv === 4) ? 0.22 : 0.3;   // a chord is still itself without its fifth, less so without its third
+        // one passing note doesn't make a seventh or a ninth, and a chord isn't named after a note barely heard
+        else if (iv === 0 ? v < total * 0.08 : (iv !== 7 && iv !== 3 && iv !== 4 && v < total * 0.07)) miss += iv === 0 ? 0.2 : 0.25;
+      });
+      var score = (inW - (total - inW)) / total - miss - q.c + (bass === root ? 0.15 : hasBass ? 0 : -0.12);
+      if (!best || score > best.score + 1e-9) best = { root: root, q: q, bass: bass, score: score, hasBass: hasBass };
+    });
+  }
+  return best;
+}
+var NAT = [0, 2, 4, 5, 7, 9, 11], LETTER = "CDEFGAB";
+// the letter a chord tone takes, counted up from the root: a third above A is some kind of C, so C sharp, not D flat
+function toneName(rootName, rootPc, pc) {
+  var iv = ((pc - rootPc) % 12 + 12) % 12, step = [0, 1, 1, 2, 2, 3, 4, 4, 4, 5, 6, 6][iv];
+  var li = (LETTER.indexOf(rootName[0]) + step) % 7, acc = ((pc - NAT[li]) % 12 + 12) % 12; if (acc > 6) acc -= 12;
+  return Math.abs(acc) > 1 ? ROOT_MAJ[pc] : LETTER[li] + (acc === 1 ? "\u266f" : acc === -1 ? "\u266d" : "");
+}
+function chordLabel(ch, shift) {
+  if (!ch) return "";
+  var r = ((ch.root + (shift || 0)) % 12 + 12) % 12, b = ((ch.bass + (shift || 0)) % 12 + 12) % 12, minor = ch.q.iv.indexOf(3) >= 0;
+  var name = (minor ? ROOT_MIN : ROOT_MAJ)[r], s = name + ch.q.n;
+  // an inversion: the lowest note is another note of the chord
+  if (b !== r && ch.hasBass) s += "/" + toneName(name, r, b);
+  return s;
+}
+
+// Fingers for one hand shape. pos: [{ line, fret }] with one fret per string (line 0 is the highest string);
+// p: the fret the index finger sits at; open: { line: true } for open strings that sound with the shape.
+function fingerShape(pos, p, open) {
+  var lo = Infinity, out = {}, next = 1, ok = true, barre = null;
+  pos.forEach(function (o) { lo = Math.min(lo, o.fret); });
+  var atLo = pos.filter(function (o) { return o.fret === lo; }), rest = pos.filter(function (o) { return o.fret !== lo; });
+  if (atLo.length >= 2) {
+    var lines = atLo.map(function (o) { return o.line; }).sort(function (a, b) { return a - b; }), bassLine = lines[lines.length - 1], clear = true;
+    for (var l = 0; l <= bassLine; l++) if (open && open[l]) clear = false;   // an open string under the bar would be stopped by it
+    // one finger laid flat: when three or more notes share the lowest fret, when two neighbours do, or when the
+    // other fingers are all needed further up
+    if (clear && (atLo.length >= 3 || lines[1] - lines[0] === 1 || rest.length >= 3)) barre = { fret: lo, from: lines[0], to: bassLine };
+  }
+  var order = (barre ? rest : pos).slice().sort(function (a, b) { return a.fret - b.fret || b.line - a.line; });   // lower frets first, then bass strings first
+  if (barre) { atLo.forEach(function (o) { out[o.line] = 1; }); next = 2; }
+  // one finger per fret counting from the index finger, moved up where two notes want the same finger...
+  var fs = order.map(function (o) { var f = Math.max(Math.max(1, Math.min(4, o.fret - p + 1)), next); next = f + 1; return f; });
+  // ...and back down when that runs past the little finger (three notes on one fret above a bar take 2, 3 and 4)
+  for (var i = fs.length - 1, cap = 4; i >= 0; i--) { fs[i] = Math.min(fs[i], cap); cap = fs[i] - 1; }
+  if (fs.length && fs[0] < (barre ? 2 : 1)) ok = false;
+  // four separate fingers in a row on one fret is not a shape anyone holds
+  var same = {}; order.forEach(function (o) { same[o.fret] = (same[o.fret] || 0) + 1; if (same[o.fret] >= 4) ok = false; });
+  order.forEach(function (o, i) { out[o.line] = Math.max(1, fs[i]); });
+  return { map: out, ok: ok, barre: barre };
+}
+
+/* items: the schedule (each { beat, notes: [{ line, fret, midi, dead, tied }] }), sorted by beat.
+   bars: [{ beat, beats }] in playing order. opts: { capo, shift, maxFret }.
+   Adds to every item with notes: it.hand (index-finger fret), it.fing (a finger 1-4 per note, 0 for an open string),
+   it.win (which chord window it is in) and it.shape (the hand shape it belongs to, or null).
+   Returns { wins: [{ b0, b1, chord, name, sounds }], shapes: [...] }. */
+function handGuide(items, bars, opts) {
+  opts = opts || {};
+  var trans = (opts.capo || 0) + (opts.shift || 0), evs = items.filter(function (it) { return it.notes && it.notes.length; });
+  var fretted = function (n) { return n.fret > 0 && !n.dead; };
+
+  // ----- chord windows: a bar, or its two halves when they clearly spell different chords -----
+  var weigh = function (list) {
+    var w = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], lowest = null, n = 0;
+    list.forEach(function (it, k) {
+      var evLow = null;
+      it.notes.forEach(function (nt) { if (!nt.dead && (evLow === null || nt.midi < evLow.midi)) evLow = nt; });
+      it.notes.forEach(function (nt) {
+        if (nt.dead) return;
+        var pc = ((nt.midi - trans) % 12 + 12) % 12;
+        w[pc] += (nt.tied ? 0.5 : 1) + (nt === evLow && (it.notes.length > 1 || nt.line >= 3) ? 0.6 : 0) + (k === 0 ? 0.4 : 0);
+        n++; if (!lowest || nt.midi < lowest.midi) lowest = nt;
+      });
+    });
+    if (!lowest) return null;
+    var bass = ((lowest.midi - trans) % 12 + 12) % 12; w[bass] += 1;
+    return { ch: nameChord(w, bass), n: n };
+  };
+  var wins = [], k = 0;
+  bars.forEach(function (bar) {
+    var b0 = bar.beat, b1 = bar.beat + bar.beats, list = [];
+    while (k < evs.length && evs[k].beat < b0 - 1e-6) k++;
+    for (var j = k; j < evs.length && evs[j].beat < b1 - 1e-6; j++) list.push(evs[j]);
+    var whole = weigh(list), mid = (b0 + b1) / 2;
+    var A = list.filter(function (it) { return it.beat < mid - 1e-6; }), B = list.filter(function (it) { return it.beat >= mid - 1e-6; });
+    var a = A.length >= 2 && B.length >= 2 && bar.beats >= 2 ? weigh(A) : null, b = a ? weigh(B) : null;
+    var good = function (r) { return r && r.ch && r.ch.score >= 0.5; };
+    // split when the halves fit clearly better, or about as well with plainer chords (Em then D, not one "Em9/D")
+    var ws = (whole && whole.ch && whole.ch.score) || 0, wn = whole && whole.ch ? whole.ch.q.iv.length : 0, hs = good(a) && good(b) ? (a.ch.score + b.ch.score) / 2 : 0;
+    var plainer = hs && wn >= 4 && a.ch.q.iv.length < wn && b.ch.q.iv.length < wn;
+    if (hs && chordLabel(a.ch) !== chordLabel(b.ch) && (hs > ws + 0.08 || (plainer && hs > ws - 0.12))) {
+      wins.push({ b0: b0, b1: mid, chord: a.ch }); wins.push({ b0: mid, b1: b1, chord: b.ch });
+    } else wins.push({ b0: b0, b1: b1, chord: whole && whole.ch && whole.ch.score >= 0.42 ? whole.ch : null, thin: !whole || !whole.ch });
+  });
+  // a bar with a single note (or a rest) keeps the chord before it when that note belongs to it
+  wins.forEach(function (wn, i) {
+    if (wn.chord || !i || !wins[i - 1].chord) return;
+    var prev = wins[i - 1].chord, tones = prev.q.iv.map(function (iv) { return (prev.root + iv) % 12; }), fits = true, any = false;
+    evs.forEach(function (it) { if (it.beat < wn.b0 - 1e-6 || it.beat >= wn.b1 - 1e-6) return; it.notes.forEach(function (nt) { if (nt.dead) return; any = true; if (tones.indexOf(((nt.midi - trans) % 12 + 12) % 12) < 0) fits = false; }); });
+    if (any && fits && wn.thin) wn.chord = prev;
+  });
+  wins.forEach(function (wn) { wn.name = chordLabel(wn.chord); wn.sounds = wn.chord && trans % 12 ? chordLabel(wn.chord, trans) : ""; });
+
+  // ----- where the hand sits: the index finger's fret for every moment, moving as little as it can -----
+  var maxP = Math.max(1, Math.min(24, opts.maxFret || 12)), INF = 1e9, fr = [];
+  evs.forEach(function (it, n) {
+    var lo = Infinity, hi = 0;
+    it.notes.forEach(function (n) { if (fretted(n)) { lo = Math.min(lo, n.fret); hi = Math.max(hi, n.fret); } });
+    if (hi) fr.push({ it: it, lo: lo, hi: hi, n: n });
+  });
+  var here = function (o, p) {
+    if (o.hi - o.lo > 4) return p === o.lo ? 0 : INF;            // wider than a hand: nothing fits, sit on the lowest note
+    var c = o.lo > p ? 0.45 + 0.15 * (o.lo - p) : 0;              // the index finger likes to be on the lowest note
+    if (p > o.lo) c = p - o.lo === 1 ? 3 : INF;                   // the index finger reaching back a fret
+    if (o.hi - p > 4) return INF;
+    if (o.hi - p === 4) c += 2.5;                                 // the little finger stretching a fret
+    return c;
+  };
+  var cost = [], back = [], i, p, q;
+  fr.forEach(function (o, idx) {
+    var cur = [], bk = [];
+    // a shift is easier after an open string or a pause
+    var easy = idx > 0 && (o.it.beat - fr[idx - 1].it.beat >= 1 || o.n - fr[idx - 1].n > 1);
+    for (p = 1; p <= maxP; p++) {
+      var h = here(o, p), best = idx ? INF : 0, bi = -1;
+      if (idx && h < INF) for (q = 1; q <= maxP; q++) {
+        var c = cost[idx - 1][q - 1]; if (c >= INF) continue;
+        if (q !== p) c += (2 + 0.25 * Math.abs(p - q)) * (easy ? 0.6 : 1);   // moving the hand costs more than a small reach
+        if (c < best) { best = c; bi = q; }
+      }
+      cur.push(h >= INF || best >= INF ? INF : best + h); bk.push(bi);
+    }
+    if (cur.every(function (v) { return v >= INF; })) { cur = cur.map(function (v, j) { return j + 1 === Math.min(o.lo, maxP) ? (idx ? Math.min.apply(null, cost[idx - 1]) : 0) : INF; }); bk = bk.map(function () { return -1; }); }
+    cost.push(cur); back.push(bk);
+  });
+  for (i = fr.length - 1, p = -1; i >= 0; i--) {
+    if (p < 1) { var bc = INF; for (q = 1; q <= maxP; q++) if (cost[i][q - 1] < bc) { bc = cost[i][q - 1]; p = q; } if (p < 1) p = Math.min(fr[i].lo, maxP); }
+    fr[i].it.hand = p; p = back[i][p - 1];
+  }
+  var last = fr.length ? fr[0].it.hand : 1;
+  evs.forEach(function (it) { if (it.hand) last = it.hand; else it.hand = last; });
+
+  // ----- fingers: one shape per chord window where the notes make one, otherwise note by note -----
+  var shapes = [], wi = 0;
+  var start = 0;
+  var flush = function (group, win) {
+    if (!group.length) return;
+    var byLine = {}, open = {}, clash = false, pHand = group[0].hand;
+    group.forEach(function (it) { it.notes.forEach(function (n) {
+      if (n.dead) return;
+      if (!fretted(n)) { open[n.line] = true; return; }
+      if (byLine[n.line] !== undefined && byLine[n.line] !== n.fret) clash = true;
+      byLine[n.line] = n.fret;
+    }); });
+    Object.keys(byLine).forEach(function (l) { delete open[l]; });
+    var pos = Object.keys(byLine).map(function (l) { return { line: +l, fret: byLine[l] }; });
+    var joint = !clash && pos.length ? fingerShape(pos, pHand, open) : null, shape = null;
+    if (joint && joint.ok && pos.length >= 2) {
+      shape = { p: pHand, win: win, barre: joint.barre, dots: pos.map(function (o) { return { line: o.line, fret: o.fret, f: joint.map[o.line] }; }) };
+      shapes.push(shape);
+    }
+    group.forEach(function (it) {
+      var mine = null;
+      if (!(joint && joint.ok)) {
+        var ps = [], op = {};
+        it.notes.forEach(function (n) { if (n.dead) return; if (fretted(n)) ps.push({ line: n.line, fret: n.fret }); else op[n.line] = true; });
+        var seen = {}; ps = ps.filter(function (o) { if (seen[o.line]) return false; seen[o.line] = 1; return true; });
+        mine = ps.length ? fingerShape(ps, it.hand, op) : null;
+      }
+      it.fing = it.notes.map(function (n) { return n.dead ? null : !fretted(n) ? 0 : joint && joint.ok ? joint.map[n.line] : mine ? mine.map[n.line] : null; });
+      it.barre = joint && joint.ok ? joint.barre : mine ? mine.barre : null;
+      it.shape = shape; it.win = win;
+    });
+  };
+  // a shape lasts while the chord and the hand's place stay the same and no string is asked for a second fret
+  var group = [], gw = -1, held = {};
+  evs.forEach(function (it) {
+    while (wi + 1 < wins.length && it.beat >= wins[wi].b1 - 1e-6) wi++;
+    var moved = it.notes.some(function (n) { return fretted(n) && held[n.line] !== undefined && held[n.line] !== n.fret; });
+    if (group.length && (wi !== gw || it.hand !== group[0].hand || moved)) { flush(group, gw); group = []; held = {}; }
+    it.notes.forEach(function (n) { if (fretted(n)) held[n.line] = n.fret; });
+    gw = wi; group.push(it);
+  });
+  flush(group, gw);
+  return { wins: wins, shapes: shapes };
+}
+if (typeof module !== "undefined") module.exports = { handGuide: handGuide, nameChord: nameChord, chordLabel: chordLabel, fingerShape: fingerShape };
+</script>
+
+<script>
 /* ---------- App ---------- */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -2243,8 +2499,11 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
   var shortLand = matchMedia("(max-height: 520px) and (orientation: landscape)"), landscape = matchMedia("(orientation: landscape)");
   var deckEl = $("deck"), prefs = {}, ZOOMS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3], zoom = 1, rasterTok = 0, rasterTask = null, rasterTimer = null, lastTabW = 0;
   var boardArgs = null, boardW = 0, wake = null, wakeBusy = false;
+  // the chord and fingering guide: worked out from the notes each time the schedule is built (see handGuide)
+  var guide = null, shownIt = null, FINGER = ["", "index", "middle", "ring", "pinky"];
   var path = [], pk = 0, segs = [], followAt = 0, PH2W = 0.009;   // PH2W: width of the bar on a printed page as a share of the page (.ph2 in the CSS)
 
+  var GUIDE_NOTE = " The chord names and finger numbers over the fretboard (1 index, 2 middle, 3 ring, 4 pinky) are worked out from the notes. They are a suggestion: where the tab prints its own fingering, go by that.";
   function setStatus(msg, isErr) { statusEl.textContent = msg; statusEl.className = isErr ? "err" : ""; }
   function charW() { return $("measure").getBoundingClientRect().width / 40 || 8; }
   function setMode(m) {
@@ -2256,8 +2515,8 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
       ? (touch ? "Tap a note on the page to start from there. Spread or pinch two fingers on the page to make it bigger or smaller. " : "Click a note on the page to start from there. Space bar plays and pauses. ") + (eng && eng.hasNotation
           ? "Note lengths are read from the notation staff above the tab (beams, flags, dots, rests and triplet marks)."
           : "This PDF has no notation staff, so note lengths are estimated from how far apart the numbers are printed.") +
-        " Repeat signs and 1st/2nd endings are followed. D.S., D.C. and coda jumps are not."
-      : (touch ? "Tap anywhere in the tab to start from that spot. " : "Click anywhere in the tab to start from that spot. Space bar plays and pauses. ") + "Hammer-ons and pull-offs (h, p) play softer, slides (/ \\) glide into the note, bends play as plain notes, and muted notes (x) are skipped.";
+        " Repeat signs, 1st/2nd endings, and D.S., D.C. and coda jumps are followed." + GUIDE_NOTE
+      : (touch ? "Tap anywhere in the tab to start from that spot. " : "Click anywhere in the tab to start from that spot. Space bar plays and pauses. ") + "Hammer-ons and pull-offs (h, p) play softer, slides (/ \\) glide into the note, bends play as plain notes, and muted notes (x) are skipped." + GUIDE_NOTE;
   }
 
   /* ----- schedule: one sorted list of things to sound, for either kind of tab ----- */
@@ -2282,7 +2541,28 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
       items.sort(function (a, b) { return a.beat - b.beat || a.vis - b.vis; });
     }
     buildPath(); computeRange(); paintBars();
+    buildGuide();
     warmSound();   // start decoding the recordings this tab needs, in the background
+  }
+
+  function capoNow() { return mode === "pdf" && eng ? eng.info.capo || 0 : 0; }
+  // chords and fingers for the fretboard. A chord is named per bar; a text tab without barlines is cut every four beats.
+  function buildGuide() {
+    var bars = [];
+    if (mode === "text") {
+      var div = +divEl.value;
+      textBars.forEach(function (tb, i) {
+        var b0 = tb.s0 / div, b1 = (i + 1 < textBars.length ? textBars[i + 1].s0 : steps.length) / div;
+        if (b1 - b0 > 8) for (var b = b0; b < b1 - 1e-6; b += 4) bars.push({ beat: b, beats: Math.min(4, b1 - b) });
+        else bars.push({ beat: b0, beats: b1 - b0 });
+      });
+      if (!bars.length) for (var q = 0; q < total; q += 4) bars.push({ beat: q, beats: 4 });
+    } else bars = barList;
+    var top = 12; items.forEach(function (it) { it.notes.forEach(function (n) { if (n.fret > top) top = n.fret; }); });
+    try {
+      guide = handGuide(items, bars, { capo: capoNow(), shift: mode === "pdf" && eng ? eng.info.shift || 0 : 0, maxFret: top });
+    } catch (e) { guide = null; }
+    shownIt = null;
   }
 
   /* ----- looping a section, and playing one bar on its own ----- */
@@ -2844,10 +3124,11 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
   }
   function show(itemIdx, scroll) {
     var it = items[itemIdx]; if (!it || it.vis < 0) return;
-    shownItem = itemIdx;
+    shownItem = itemIdx; shownIt = it;
     if (mode === "text") showText(it.vis, scroll); else showPdf(it.vis, scroll);
-    var nx = [];   // what comes next, shown faintly on the fretboard
-    for (var j = itemIdx + 1; j < items.length && j < itemIdx + 400; j++) if (items[j].vis >= 0 && items[j].notes.length) { nx = items[j].notes; break; }
+    var nx = null;   // what comes next, shown faintly on the fretboard
+    for (var j = itemIdx + 1; j < items.length && j < itemIdx + 400; j++) if (items[j].vis >= 0 && items[j].notes.length) { nx = items[j]; break; }
+    paintGuide(it);
     nextDots(nx);
   }
 
@@ -2863,8 +3144,13 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
     var fx = function (f) { return x0 + (x1 - x0) * (1 - Math.pow(2, -f / 12)) / k; };
     var mid = function (f) { return f <= 0 ? x0 - (small ? 13 : 15) : (fx(f - 1) + fx(Math.min(f, F))) / 2; };
     var cy = top + gap * (n - 1) / 2, s = [];
+    // above the fretboard: the chord, the one after it, where the hand sits, and which number is which finger
+    s.push('<div class="chordbar" id="chordbar"><span class="cb cb-now"><span class="cb-l">Chord</span><b id="cb-name">\u2013</b><span id="cb-sounds" class="cb-s"></span></span>' +
+      '<span class="cb cb-then" id="cb-thenbox"><span class="cb-l">then</span><b id="cb-next"></b></span><span class="cb cb-s" id="cb-hand"></span>' +
+      '<span class="cb legend" id="cb-legend" aria-label="Finger numbers">' + [1, 2, 3, 4].map(function (f) { return '<span class="fchip" data-f="' + f + '"><i>' + f + "</i>" + FINGER[f] + "</span>"; }).join("") + "</span></div>");
     s.push('<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Fretboard showing the notes being played">');
     s.push('<rect class="wood" x="' + x0 + '" y="' + (top - 9) + '" width="' + (x1 - x0) + '" height="' + (gap * (n - 1) + 18) + '" rx="2"/>');
+    s.push('<rect class="handband off" y="' + (top - 9) + '" height="' + (gap * (n - 1) + 18) + '"/>');
     [3, 5, 7, 9, 12, 15, 17, 19, 21, 24].forEach(function (f) {
       if (f > F) return;
       if (f % 12 === 0) { s.push('<circle class="inlay" cx="' + mid(f) + '" cy="' + (cy - gap) + '" r="4"/><circle class="inlay" cx="' + mid(f) + '" cy="' + (cy + gap) + '" r="4"/>'); }
@@ -2878,12 +3164,59 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
       s.push('<line class="str" x1="' + x0 + '" x2="' + x1 + '" y1="' + y + '" y2="' + y + '" stroke-width="' + (0.8 + i * 0.28) + '"/>');
       s.push('<text x="2" y="' + (y + 3.5) + '">' + NAMES[((tuning[i] % 12) + 12) % 12] + "</text>");
     }
+    s.push('<rect class="barre off" width="13" rx="6.5"/>');
+    for (i = 0; i < n; i++) s.push('<g class="holddot off"><circle r="6.5"/><text y="3.2"></text></g>');
     for (i = 0; i < n; i++) s.push('<g class="nextdot off"><circle r="7"/><text y="3.5"></text></g>');
     for (i = 0; i < n; i++) s.push('<g class="dot off"><circle r="8"/><text y="3.5"></text></g>');
     s.push("</svg>");
     boardEl.innerHTML = s.join("");
-    board = { top: top, gap: gap, mid: mid, dots: boardEl.querySelectorAll(".dot"), next: boardEl.querySelectorAll(".nextdot") };
+    board = { top: top, gap: gap, mid: mid, fx: fx, F: F, dots: boardEl.querySelectorAll(".dot"), next: boardEl.querySelectorAll(".nextdot"),
+      holds: boardEl.querySelectorAll(".holddot"), band: boardEl.querySelector(".handband"), barre: boardEl.querySelector(".barre") };
+    applyGuidePrefs();
     fitDeck();
+  }
+  // what a dot is labelled with: the finger that plays it (the default), its fret, or the note's name
+  function dotMode() { return $("dotmode").value; }
+  function guideOn() { return $("guide").checked && !!guide; }
+  function applyGuidePrefs() {
+    boardEl.classList.toggle("noguide", !$("guide").checked);
+    boardEl.classList.toggle("byfinger", dotMode() === "finger");
+  }
+  function labelDot(g, n, f) {
+    var m = dotMode();
+    g.querySelector("text").textContent = n.dead ? "\u00d7" : m === "note" ? NAMES[((n.midi % 12) + 12) % 12] : m === "finger" && guide ? (n.fret > 0 ? f || "" : "0") : n.fret;
+    if (m === "finger" && guide && !n.dead) g.setAttribute("data-f", n.fret > 0 ? f || "" : 0); else g.removeAttribute("data-f");
+  }
+  // the chord in words, the hand shape held under the notes, a bar for a finger laid flat, and the frets the hand covers
+  function paintGuide(it) {
+    if (!board) return;
+    var on = guideOn(), win = on && guide.wins[it.win], shape = on ? it.shape : null, i;
+    for (i = 0; i < board.holds.length; i++) board.holds[i].classList.add("off");
+    board.barre.classList.add("off"); board.band.classList.add("off");
+    if (!on) return;
+    var name = win && win.name, next = "";
+    for (i = it.win + 1; i < guide.wins.length && i < it.win + 40; i++) if (guide.wins[i].name && guide.wins[i].name !== name) { next = guide.wins[i].name; break; }
+    $("cb-name").textContent = name || "\u2013";
+    $("cb-sounds").textContent = win && win.sounds ? "sounds as " + win.sounds : "";
+    $("cb-next").textContent = next; $("cb-thenbox").hidden = !next;
+    var fretting = it.notes.some(function (n) { return n.fret > 0 && !n.dead; }) || !!shape;
+    $("cb-hand").textContent = it.hand && fretting ? "index finger at fret " + it.hand : "";
+    if (it.hand && fretting) {
+      var a = board.fx(it.hand - 1), b = board.fx(Math.min(it.hand + 3, board.F));
+      board.band.setAttribute("x", a); board.band.setAttribute("width", Math.max(0, b - a)); board.band.classList.remove("off");
+    }
+    if (shape) shape.dots.forEach(function (d) {
+      var g = board.holds[d.line]; if (!g) return;
+      g.setAttribute("transform", "translate(" + board.mid(d.fret) + "," + (board.top + d.line * board.gap) + ")");
+      labelDot(g, { fret: d.fret, midi: (boardArgs[1][d.line] || 0) + d.fret + capoNow() }, d.f);
+      g.classList.remove("off");
+    });
+    var bar = shape ? shape.barre : it.barre;
+    if (bar) {
+      var y0 = board.top + bar.from * board.gap - 7, y1 = board.top + bar.to * board.gap + 7;
+      board.barre.setAttribute("x", board.mid(bar.fret) - 6.5); board.barre.setAttribute("y", y0); board.barre.setAttribute("height", y1 - y0);
+      board.barre.classList.remove("off");
+    }
   }
   // the fretboard can be hidden; lying sideways on a phone there is no room for it, so it starts hidden there
   function boardKey() { return landscape.matches ? "boardl" : "boardp"; }
@@ -2905,21 +3238,26 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
     if (again && shownItem >= 0 && items[shownItem]) { liveSys = -1; show(shownItem, false); if (playing) reveal(); }
     fitDeck();
   }
-  function nextDots(notes) {
+  function nextDots(it) {
     for (var d = 0; d < board.next.length; d++) board.next[d].classList.add("off");
-    notes.forEach(function (n) {
+    if (!it) return;
+    var shape = guideOn() && shownIt ? shownIt.shape : null;
+    it.notes.forEach(function (n, k) {
       var g = board.next[n.line]; if (!g || n.tied) return;
       g.setAttribute("transform", "translate(" + board.mid(n.fret) + "," + (board.top + n.line * board.gap) + ")");
-      g.querySelector("text").textContent = n.dead ? "\u00d7" : n.fret;
+      labelDot(g, n, it.fing && it.fing[k]);
+      // a ring round a dot of the shape already says which finger: no second number on top of it
+      if (shape && shape.dots.some(function (o) { return o.line === n.line && o.fret === n.fret; })) g.querySelector("text").textContent = "";
       g.classList.remove("off");
     });
   }
   function dots(notes) {
     for (var d = 0; d < board.dots.length; d++) board.dots[d].classList.add("off");
-    notes.forEach(function (n) {
+    var fing = shownIt && shownIt.notes === notes ? shownIt.fing : null;
+    notes.forEach(function (n, k) {
       var g = board.dots[n.line]; if (!g) return;
       g.setAttribute("transform", "translate(" + board.mid(n.fret) + "," + (board.top + n.line * board.gap) + ")");
-      g.querySelector("text").textContent = n.dead ? "\u00d7" : n.fret;
+      labelDot(g, n, fing && fing[k]);
       g.classList.remove("off");
     });
   }
@@ -3466,6 +3804,11 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
   if (prefs.volm >= 0) $("volm").value = prefs.volm;
   if (prefs.room >= 0) $("room").value = prefs.room;
   if (prefs.sound === "nylon" || prefs.sound === "synth") $("sound").value = prefs.sound;
+  if (prefs.dots === "finger" || prefs.dots === "fret" || prefs.dots === "note") $("dotmode").value = prefs.dots;
+  if (prefs.guide === false) $("guide").checked = false;
+  var repaintBoard = function () { applyGuidePrefs(); savePrefs(); fitDeck(); if (shownItem >= 0 && items[shownItem]) show(shownItem, false); };
+  $("dotmode").addEventListener("change", repaintBoard);
+  $("guide").addEventListener("change", repaintBoard);
   var strumOn = $("strum").checked = prefs.strum === true;
   $("strum").addEventListener("change", function () { strumOn = $("strum").checked; savePrefs(); });
   if (prefs.sync >= 0 && prefs.sync <= 800) $("sync").value = prefs.sync;
@@ -3510,6 +3853,7 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
   }
   function savePrefs() {
     prefs.volg = +$("volg").value; prefs.volm = +$("volm").value; prefs.room = +$("room").value; prefs.sound = $("sound").value; prefs.strum = $("strum").checked; prefs.sync = +$("sync").value;
+    prefs.dots = $("dotmode").value; prefs.guide = $("guide").checked;
     try { localStorage.setItem("tabplayer-sound", JSON.stringify(prefs)); } catch (e) {}
   }
   $("room").addEventListener("input", function () { applyVolumes(); savePrefs(); });
@@ -4414,6 +4758,12 @@ if (typeof module !== "undefined") module.exports = { strictBar: strictBar, coun
   }
 
   window.__player = { handleFile: handleFile, detectPitch: detectPitch,
+    // what the fretboard guide is showing right now
+    guide: function () {
+      var txt = function (id) { var e = $(id); return e ? e.textContent : null; }, vis = function (list) { return [].filter.call(list, function (g) { return !g.classList.contains("off"); }).map(function (g) { return g.querySelector("text").textContent + (g.getAttribute("data-f") !== null ? "/f" + g.getAttribute("data-f") : ""); }); };
+      return { on: guideOn(), name: txt("cb-name"), sounds: txt("cb-sounds"), next: txt("cb-next"), hand: txt("cb-hand"), dots: board ? vis(board.dots) : [], holds: board ? vis(board.holds) : [], nexts: board ? vis(board.next) : [],
+        barre: !!board && !board.barre.classList.contains("off"), band: !!board && !board.band.classList.contains("off"), wins: guide ? guide.wins.map(function (w) { return w.name; }) : [], it: shownIt ? { hand: shownIt.hand, fing: shownIt.fing, win: shownIt.win } : null };
+    },
     state: function () { return { mode: mode, items: items.length, total: total, pos: pos, shown: shownItem, playing: playing, rings: rings.length, bpm: +bpmEl.value, tab: currentTab ? currentTab.name : null,
       section: section, range: range ? [range.i0, range.i1, range.from, range.to] : null, picking: picking, trainer: { on: trainer.on, pass: trainer.pass, start: trainer.start, step: trainer.step, target: trainer.target },
       beat: items[shownItem] ? items[shownItem].beat : null, fixes: Object.keys(fixes).length, fx: fx ? { mi: fx.mi, beats: fx.beats, at: fx.at.slice(), sel: fx.sel, dirty: fx.dirty } : null,
